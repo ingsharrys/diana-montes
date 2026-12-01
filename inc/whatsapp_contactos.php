@@ -221,6 +221,53 @@ function wa_contactos_importar(PDO $db, array $filas, string $lista): array
     return $r;
 }
 
+/**
+ * Agrega un contacto escrito a mano en el admin. $d = nombre, telefono, documento,
+ * zona_id, direccion, lista. Devuelve [id del contacto o null, error o null].
+ */
+function wa_contactos_agregar(PDO $db, array $d): array
+{
+    $nombre = normalizar_nombre((string)($d['nombre'] ?? ''));
+    if ($e = error_nombre_persona($nombre, 'su')) return [null, $e];
+    $tel = normalizar_celular((string)($d['telefono'] ?? ''));
+    if ($e = error_celular($tel)) return [null, $e];
+    $doc = normalizar_documento((string)($d['documento'] ?? ''));
+    if ($doc !== '' && ($e = error_documento($doc))) return [null, $e];
+
+    $st = $db->prepare('SELECT nombre FROM simpatizantes WHERE telefono = :t' . ($doc !== '' ? ' OR documento = :d' : '') . ' LIMIT 1');
+    $st->execute(['t' => $tel] + ($doc !== '' ? ['d' => $doc] : []));
+    if (($ya = $st->fetchColumn()) !== false) return [null, 'Esa persona ya es parte de la red (' . $ya . '): no hace falta invitarla.'];
+    $st = $db->prepare('SELECT lista FROM wa_contactos WHERE telefono = :t LIMIT 1');
+    $st->execute(['t' => $tel]);
+    if (($lista = $st->fetchColumn()) !== false) return [null, 'Ese celular ya está en los contactos (lista "' . $lista . '").'];
+
+    $zona = null;
+    if ((int)($d['zona_id'] ?? 0) > 0) {
+        $st = $db->prepare('SELECT id, nombre, tipo FROM zonas WHERE id = :id');
+        $st->execute(['id' => (int)$d['zona_id']]);
+        if (!($zona = $st->fetch(PDO::FETCH_ASSOC))) return [null, 'Elige un barrio o vereda de la lista.'];
+    }
+    $dir = trim(preg_replace('/\s+/u', ' ', (string)($d['direccion'] ?? '')));
+    if (mb_strlen($dir) > 200) return [null, 'La dirección es muy larga (máximo 200 caracteres).'];
+    $db->prepare('INSERT INTO wa_contactos (lista, nombre, telefono, documento, ubicacion, zona_id, direccion, zona_tipo)
+                  VALUES (:l, :n, :t, :d, :u, :z, :dir, :zt)')
+       ->execute([
+           'l' => mb_substr(trim((string)($d['lista'] ?? '')) ?: 'Agregados a mano', 0, 80), 'n' => mb_substr($nombre, 0, 150), 't' => $tel,
+           'd' => $doc ?: null, 'u' => $zona['nombre'] ?? null, 'z' => $zona['id'] ?? null, 'dir' => $dir ?: null,
+           'zt' => $zona ? ($zona['tipo'] === 'rural' ? 'rural' : 'urbana') : null,
+       ]);
+    return [(int)$db->lastInsertId(), null];
+}
+
+/** Pone en cola la invitación de un solo contacto. */
+function wa_contactos_encolar_uno(PDO $db, int $id, array $plantilla): bool
+{
+    $st = $db->prepare("UPDATE wa_contactos SET envio_estado = 'en_cola', plantilla = :pl, idioma = :i, encolado_at = NOW(), intentos = 0, error_detalle = NULL
+                        WHERE id = :id AND envio_estado = 'pendiente' AND baja_at IS NULL AND simpatizante_id IS NULL");
+    $st->execute(['pl' => $plantilla['nombre'], 'i' => $plantilla['idioma'] ?: 'es', 'id' => $id]);
+    return $st->rowCount() > 0;
+}
+
 /* ======================= Envío ======================= */
 
 /** Plantillas aprobadas que se pueden enviar a contactos (solo usan su nombre o su barrio). */

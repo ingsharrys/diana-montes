@@ -49,7 +49,33 @@ $filtrosEstado = ['' => 'Todos', 'por_enviar' => 'Por enviar', 'en_cola' => 'En 
 </section>
 <?php endif; ?>
 
-<?php if ($esDireccion): ?>
+<?php if ($esDireccion): $b = $borrador; ?>
+<section class="card card-form" style="margin-top:14px" id="agregar">
+  <h3>Agregar un contacto</h3>
+  <p class="muted small" style="margin-bottom:10px">Para sumar personas una por una. Solo el nombre y el celular son obligatorios; con la cédula, el chat no se la vuelve a pedir.</p>
+  <form method="post" action="<?= url('whatsapp/agregarcontacto') ?>" autocomplete="off">
+    <?= \Core\Csrf::campo() ?>
+    <div class="form-grid g3-campos">
+      <label class="field"><span>Nombre completo *</span><input name="nombre" maxlength="150" required value="<?= e($b['nombre'] ?? '') ?>" placeholder="Nombres y apellidos"></label>
+      <label class="field"><span>Celular (WhatsApp) *</span><input name="telefono" type="tel" data-tipo="celular" inputmode="numeric" pattern="3[0-9]{9}" title="10 dígitos, empieza por 3" required value="<?= e($b['telefono'] ?? '') ?>" placeholder="3XX XXX XXXX"></label>
+      <label class="field"><span>Cédula</span><input name="documento" inputmode="numeric" maxlength="12" value="<?= e($b['documento'] ?? '') ?>" placeholder="Opcional"></label>
+      <label class="field"><span>Barrio o vereda</span><select name="zona_id"><option value="0">Sin especificar</option><?= zonas_opciones($zonas, $b['zona_id'] ?? null) ?></select></label>
+      <label class="field"><span>Dirección</span><input name="direccion" maxlength="200" value="<?= e($b['direccion'] ?? '') ?>" placeholder="Opcional"></label>
+      <label class="field"><span>Lista</span><input name="lista" maxlength="80" list="listas-contactos" value="<?= e($b['lista'] ?? 'Agregados a mano') ?>">
+        <datalist id="listas-contactos"><?php foreach ($listas as $l): ?><option value="<?= e($l['lista']) ?>"><?php endforeach; ?></datalist></label>
+      <label class="full small"><input type="checkbox" name="autorizacion" value="1" required> Confirmo que esta persona <b>autorizó que la campaña la contacte</b> por WhatsApp.</label>
+      <?php if ($plantillas): ?>
+      <label class="full small" style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
+        <input type="checkbox" name="invitar" value="1" <?= !$b || !empty($b['invitar']) ? 'checked' : '' ?>> Enviarle la invitación de una vez con
+        <select name="plantilla_id" style="border:1.5px solid var(--line);border-radius:9px;padding:6px 8px"><?php foreach ($plantillas as $p): ?>
+          <option value="<?= (int)$p['id'] ?>" <?= $p['nombre'] === CONV_PLANTILLA ? 'selected' : '' ?>><?= e($p['nombre']) ?></option><?php endforeach; ?></select>
+      </label>
+      <?php endif; ?>
+      <div class="full form-actions"><button class="btn btn-primary" type="submit">+ Agregar contacto</button></div>
+    </div>
+  </form>
+</section>
+
 <div class="grid g2" style="margin-top:14px">
   <section class="card card-form">
     <h3>1. Subir una base de contactos</h3>
