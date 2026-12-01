@@ -2,7 +2,7 @@
 /**
  * "Conversemos": mensaje masivo con botones Sí / No y formulario tipo chat.
  *
- * 1. Se envía la plantilla saludo_para_conversar (Mensajes masivos) con dos
+ * 1. Se envía la plantilla saludo_inicio_conversar (Mensajes masivos) con dos
  *    respuestas rápidas: "Sí" y "No".
  * 2. Cuando la persona toca "Sí", el webhook responde solo con el texto de
  *    saludo_para_conversar_datos y un botón a su enlace personal
@@ -16,7 +16,9 @@
  * Lo usan el webhook (admin) y la página pública /conversemos/.
  */
 
-const CONV_PLANTILLA       = 'saludo_para_conversar';
+const CONV_PLANTILLA       = 'saludo_inicio_conversar';
+/** Nombres con que ha salido el mensaje de inicio (el primero es el actual); las respuestas a cualquiera cuentan. */
+const CONV_PLANTILLAS_INICIO = [CONV_PLANTILLA, 'saludo_para_conversar'];
 const CONV_PLANTILLA_DATOS = 'saludo_para_conversar_datos';
 const CONV_DIAS_ENLACE     = 30;   // días que sirve el enlace personal
 const CONV_PIE             = 'Responde SALIR si no deseas más mensajes';
@@ -86,13 +88,13 @@ function conv_origen(PDO $db, ?int $simpId, ?string $contexto, bool $esBoton = f
         $st = $db->prepare('SELECT clave, plantilla FROM wa_mensajes WHERE wamid = :w LIMIT 1');
         $st->execute(['w' => $contexto]);
         $m = $st->fetch(PDO::FETCH_ASSOC);
-        if ($m) return $m['plantilla'] === CONV_PLANTILLA ? ['campana_id' => conv_campana_de_clave($m['clave'])] : null;
+        if ($m) return in_array($m['plantilla'], CONV_PLANTILLAS_INICIO, true) ? ['campana_id' => conv_campana_de_clave($m['clave'])] : null;
     }
     if ($esBoton) return ['campana_id' => 0];
     if (!$simpId) return null;
-    $st = $db->prepare("SELECT clave FROM wa_mensajes WHERE simpatizante_id = :s AND plantilla = :p
+    $st = $db->prepare("SELECT clave FROM wa_mensajes WHERE simpatizante_id = :s AND plantilla IN (" . conv_lista_inicio($db) . ")
                           AND enviado_at >= NOW() - INTERVAL 7 DAY ORDER BY enviado_at DESC LIMIT 1");
-    $st->execute(['s' => $simpId, 'p' => CONV_PLANTILLA]);
+    $st->execute(['s' => $simpId]);
     $clave = $st->fetchColumn();
     return $clave === false ? null : ['campana_id' => conv_campana_de_clave((string)$clave)];
 }
@@ -119,6 +121,12 @@ function conv_responder_sin_registro(PDO $db, string $telefono, string $respuest
     ]]);
     if (!$res['ok']) error_log('[conversemos] No se pudo responder a ' . substr($telefono, 0, 3) . '···: ' . $res['codigo'] . ' ' . $res['detalle']);
     return $res['ok'] ? 'registro' : 'error';
+}
+
+/** Los nombres del mensaje de inicio listos para un IN (...) de SQL. */
+function conv_lista_inicio(PDO $db): string
+{
+    return implode(', ', array_map([$db, 'quote'], CONV_PLANTILLAS_INICIO));
 }
 
 function conv_campana_de_clave(string $clave): int
@@ -393,10 +401,6 @@ function conv_registro_campo(PDO $db, string $campo, string $valor, array &$dato
             if (!($nom = $st->fetchColumn())) return [false, $campo === 'zona' ? 'Elige tu barrio o vereda de la lista.' : 'Elige tu profesión u oficio de la lista.'];
             $datos[$campo === 'zona' ? 'zona_id' : 'profesion_id'] = (int)$valor;
             return [true, $nom];
-        case 'clave':
-            if ($e = error_clave($valor, (string)($datos['documento'] ?? ''))) return [false, $e];
-            $datos['clave_hash'] = password_hash($valor, PASSWORD_DEFAULT);
-            return [true, ''];
     }
     return [false, 'Pregunta no válida.'];
 }
@@ -421,7 +425,6 @@ function conv_registrar(PDO $db, array $inv, array $datos): array
     foreach (['nombre', 'documento', 'fecha_nacimiento', 'genero', 'zona_id', 'profesion_id'] as $c) {
         if (empty($datos[$c])) return [false, 'Nos faltó un dato. Recarga la página para empezar de nuevo.', null];
     }
-    if (esquema_tiene($db, 'simpatizantes', 'clave_hash') && empty($datos['clave_hash'])) return [false, 'Nos faltó tu clave. Recarga la página para empezar de nuevo.', null];
     if (simpatizante_duplicado($db, $datos['documento'], $inv['telefono'])) {
         $token = conv_invitacion_a_datos($db, $inv);
         return $token ? [true, 'ya', $token] : [false, '¡Esa cédula ya está registrada en la red! 💜', null];
@@ -434,7 +437,7 @@ function conv_registrar(PDO $db, array $inv, array $datos): array
             'fecha_nacimiento' => $datos['fecha_nacimiento'], 'genero' => $datos['genero'],
             'zona_id' => $datos['zona_id'], 'profesion_id' => $datos['profesion_id'],
             'nivel' => 'simpatizante', 'lider_id' => $lider, 'referido_por' => null,
-            'clave_hash' => $datos['clave_hash'] ?? null, 'origen' => 'whatsapp',
+            'origen' => 'whatsapp',
         ]);
     } catch (PDOException $e) {
         if (es_error_duplicado($e)) return [false, 'Ese documento o celular ya está registrado en la red.', null];
@@ -475,7 +478,8 @@ function conv_respuesta_escrita(PDO $db, string $telefono): string
 function conv_historial(PDO $db, string $modo, string $telefono, string $respondio, string $enlace, ?int $simpId = null): array
 {
     // Texto y botones de la plantilla tal como está en Meta (si ya se trajo), si no, el sugerido
-    $st = $db->prepare("SELECT cuerpo, extras FROM wa_plantillas WHERE nombre = :n ORDER BY (estado_meta = 'APPROVED') DESC LIMIT 1");
+    $st = $db->prepare("SELECT cuerpo, extras FROM wa_plantillas WHERE nombre IN (" . conv_lista_inicio($db) . ")
+                        ORDER BY (nombre = :n) DESC, (estado_meta = 'APPROVED') DESC LIMIT 1");
     $st->execute(['n' => CONV_PLANTILLA]);
     $tpl = $st->fetch(PDO::FETCH_ASSOC) ?: [];
     $botones = array_values(array_map(fn($b) => (string)$b['texto'],
@@ -483,8 +487,8 @@ function conv_historial(PDO $db, string $modo, string $telefono, string $respond
     // Hora en que le llegó el mensaje masivo (si salió por la cola)
     $enviado = null;
     if ($simpId) {
-        $st = $db->prepare('SELECT enviado_at FROM wa_mensajes WHERE simpatizante_id = :s AND plantilla = :p AND enviado_at <= :r ORDER BY enviado_at DESC LIMIT 1');
-        $st->execute(['s' => $simpId, 'p' => CONV_PLANTILLA, 'r' => $respondio]);
+        $st = $db->prepare('SELECT enviado_at FROM wa_mensajes WHERE simpatizante_id = :s AND plantilla IN (' . conv_lista_inicio($db) . ') AND enviado_at <= :r ORDER BY enviado_at DESC LIMIT 1');
+        $st->execute(['s' => $simpId, 'r' => $respondio]);
         $enviado = $st->fetchColumn() ?: null;
     }
     $si = conv_respuesta_escrita($db, $telefono);
