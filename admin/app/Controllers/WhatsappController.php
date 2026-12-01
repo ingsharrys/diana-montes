@@ -347,8 +347,11 @@ class WhatsappController extends Controller
                 'q' => $q, 'estado' => $estado,
                 'cupo'       => (new WhatsApp())->cupoHoy(),
                 'importe'    => Session::get('wa_importe'),
+                'zonas'      => zonas_listar($db),
+                'borrador'   => Session::get('wa_contacto_borrador') ?: [],
             ];
             Session::set('wa_importe', null);
+            Session::set('wa_contacto_borrador', null);
         }
         $this->vista('whatsapp/contactos', $datos);
     }
@@ -395,6 +398,34 @@ class WhatsappController extends Controller
             ? num($n) . ' invitaciones en cola con "' . $plantilla['nombre'] . '". Salen solas entre 7 a. m. y 9 p. m., sin pasar del tope diario ('
               . num($cupo['tope']) . '; hoy quedan ' . num($cupo['disponible']) . ').'
             : 'No hay contactos por invitar con esos filtros.');
+        $this->redirigir('whatsapp/contactos');
+    }
+
+    /** POST: agrega un contacto escrito a mano y, si se pide, lo pone en cola para invitarlo. */
+    public function agregarcontacto(): void
+    {
+        $this->accion('whatsapp/contactos');
+        $db = Database::conexion();
+        $form = array_intersect_key($_POST, array_flip(['nombre', 'telefono', 'documento', 'zona_id', 'direccion', 'lista', 'invitar', 'plantilla_id']));
+        $volver = function (string $error) use ($form) {
+            Session::flash('error', $error);
+            Session::set('wa_contacto_borrador', $form);
+            $this->redirigir('whatsapp/contactos');
+        };
+        if (!wa_contactos_listo($db)) $volver('Primero pulsa "Actualizar plataforma" en la Vista rápida.');
+        if (empty($_POST['autorizacion'])) $volver('Confirma que esta persona autorizó que la campaña la contacte.');
+        [$id, $error] = wa_contactos_agregar($db, $_POST);
+        if ($error) $volver($error);
+        $msg = 'Contacto agregado.';
+        if (!empty($_POST['invitar'])) {
+            $plantilla = null;
+            foreach (wa_contactos_plantillas($db) as $p) if ((int)$p['id'] === (int)($_POST['plantilla_id'] ?? 0)) $plantilla = $p;
+            $msg = $plantilla && wa_contactos_encolar_uno($db, $id, $plantilla)
+                ? 'Contacto agregado y su invitación quedó en cola: sale en los próximos minutos (en el horario de envío).'
+                : 'Contacto agregado, pero no se pudo poner en cola: elige una plantilla aprobada.';
+        }
+        Auditoria::registrar('wa_contacto_agregado', 'Contacto #' . $id . (!empty($_POST['invitar']) ? ' · invitado' : ''));
+        Session::flash('ok', $msg);
         $this->redirigir('whatsapp/contactos');
     }
 
