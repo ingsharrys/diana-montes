@@ -290,7 +290,19 @@ class WhatsappController extends Controller
         if (!preg_match('/^3\d{9}$/', $tel) || !$p) { Session::flash('error', 'Escribe un celular válido (10 dígitos) y elige la plantilla.'); $this->redirigir('whatsapp/plantillas'); }
         if (!wa_configurado()) { Session::flash('error', 'Faltan las credenciales de WhatsApp en config.php.'); $this->redirigir('whatsapp/plantillas'); }
 
+        // Nombre de la prueba: el que se escriba; si no, el de ese celular en la red o en los contactos; si no, el de ejemplo
         $ejemplo = WA_EJEMPLOS;
+        $nombre = normalizar_nombre((string)($_POST['nombre_prueba'] ?? ''));
+        if ($nombre === '') {
+            $db = Database::conexion();
+            $st = $db->prepare('SELECT nombre FROM simpatizantes WHERE telefono = :t LIMIT 1');
+            $st->execute(['t' => $tel]);
+            $nombre = (string)($st->fetchColumn() ?: (wa_contacto_por_telefono($db, $tel)['nombre'] ?? ''));
+        }
+        if ($nombre !== '') {
+            $ejemplo['nombre'] = $nombre;
+            $ejemplo['primer_nombre'] = mb_convert_case(mb_strtolower((string)strtok($nombre, ' ')), MB_CASE_TITLE);
+        }
         $valores = array_map(fn($c) => $ejemplo[$c] ?? '-', array_filter(explode(',', (string)$p['variables'])));
         $r = wa_enviar_plantilla($tel, $p['nombre'], $p['idioma'], array_pad($valores, (int)$p['num_variables'], '-'));
         Auditoria::registrar('wa_prueba', $p['nombre'] . ' a ' . enmascarar($tel) . ' · ' . ($r['ok'] ? 'ok' : $r['codigo']));
@@ -303,6 +315,99 @@ class WhatsappController extends Controller
     /* ================= Envíos masivos ================= */
 
     /** Lista de envíos masivos con su avance. */
+    /* ======================= Contactos por invitar (bases de Excel) ======================= */
+
+    /** Contactos de bases externas: importar, invitar por tandas y ver quién se unió. */
+    public function contactos(): void
+    {
+        Auth::requerirRol('direccion', 'coordinador');
+        $db = Database::conexion();
+        $datos = $this->comun('contactos', 'WhatsApp · Contactos por invitar');
+        $datos['listo'] = $datos['disponible'] && wa_contactos_listo($db);
+        if ($datos['listo']) {
+            $q = trim(mb_substr((string)($_GET['q'] ?? ''), 0, 60));
+            $estado = (string)($_GET['estado'] ?? '');
+            $where = []; $p = [];
+            if ($q !== '') { $where[] = '(c.nombre LIKE :q OR c.telefono LIKE :q2)'; $p['q'] = $p['q2'] = '%' . $q . '%'; }
+            $filtros = [
+                'por_enviar' => "c.envio_estado = 'pendiente' AND c.baja_at IS NULL AND c.simpatizante_id IS NULL",
+                'en_cola' => "c.envio_estado = 'en_cola'", 'enviados' => 'c.enviado_at IS NOT NULL', 'si' => "c.respuesta = 'si'",
+                'no' => "c.respuesta = 'no'", 'registrados' => 'c.registrado_at IS NOT NULL', 'bajas' => 'c.baja_at IS NOT NULL', 'errores' => "c.envio_estado = 'error'",
+            ];
+            if (isset($filtros[$estado])) $where[] = $filtros[$estado];
+            $st = $db->prepare('SELECT c.*, z.nombre AS zona_nombre FROM wa_contactos c LEFT JOIN zonas z ON z.id = c.zona_id'
+                . ($where ? ' WHERE ' . implode(' AND ', $where) : '') . ' ORDER BY COALESCE(c.respondio_at, c.enviado_at, c.created_at) DESC, c.id DESC LIMIT 100');
+            $st->execute($p);
+            $datos += [
+                'resumen'    => wa_contactos_resumen($db),
+                'listas'     => $db->query("SELECT lista, COUNT(*) AS total, SUM(envio_estado = 'pendiente' AND baja_at IS NULL AND simpatizante_id IS NULL) AS por_enviar
+                                            FROM wa_contactos GROUP BY lista ORDER BY MIN(created_at) DESC")->fetchAll(\PDO::FETCH_ASSOC),
+                'plantillas' => wa_contactos_plantillas($db),
+                'lista'      => $st->fetchAll(\PDO::FETCH_ASSOC),
+                'q' => $q, 'estado' => $estado,
+                'cupo'       => (new WhatsApp())->cupoHoy(),
+                'importe'    => Session::get('wa_importe'),
+            ];
+            Session::set('wa_importe', null);
+        }
+        $this->vista('whatsapp/contactos', $datos);
+    }
+
+    /** POST: sube un Excel (.xlsx) o CSV con contactos. */
+    public function importarcontactos(): void
+    {
+        $this->accion('whatsapp/contactos');
+        $db = Database::conexion();
+        if (!wa_contactos_listo($db)) { Session::flash('error', 'Primero pulsa "Actualizar plataforma" en la Vista rápida.'); $this->redirigir('whatsapp/contactos'); }
+        if (empty($_POST['autorizacion'])) { Session::flash('error', 'Confirma que estas personas autorizaron que la campaña las contacte.'); $this->redirigir('whatsapp/contactos'); }
+        $f = $_FILES['archivo'] ?? null;
+        if (!$f || ($f['error'] ?? 1) !== UPLOAD_ERR_OK || !is_uploaded_file($f['tmp_name'])) {
+            Session::flash('error', 'No llegó el archivo. Elige el Excel (máximo ' . ini_get('upload_max_filesize') . ').');
+            $this->redirigir('whatsapp/contactos');
+        }
+        if ($f['size'] > 15 * 1024 * 1024) { Session::flash('error', 'El archivo es muy grande (máximo 15 MB).'); $this->redirigir('whatsapp/contactos'); }
+        $lista = trim(mb_substr((string)($_POST['lista'] ?? ''), 0, 80)) ?: pathinfo((string)$f['name'], PATHINFO_FILENAME);
+        @set_time_limit(300);
+        [$filas, $error] = wa_contactos_leer_archivo($f['tmp_name'], (string)$f['name']);
+        if ($error) { Session::flash('error', $error); $this->redirigir('whatsapp/contactos'); }
+        $r = wa_contactos_importar($db, $filas, $lista);
+        if ($r['error']) { Session::flash('error', $r['error']); $this->redirigir('whatsapp/contactos'); }
+        Auditoria::registrar('wa_contactos_importados', "Lista \"$lista\": {$r['nuevos']} nuevos de {$r['filas']} filas");
+        Session::set('wa_importe', $r + ['lista' => $lista]);
+        Session::flash('ok', 'Se importaron ' . num($r['nuevos']) . ' contactos nuevos en la lista "' . $lista . '".');
+        $this->redirigir('whatsapp/contactos');
+    }
+
+    /** POST: pone en cola una tanda de invitaciones con la plantilla elegida. */
+    public function invitarcontactos(): void
+    {
+        $this->accion('whatsapp/contactos');
+        $db = Database::conexion();
+        $plantilla = null;
+        foreach (wa_contactos_plantillas($db) as $p) if ((int)$p['id'] === (int)($_POST['plantilla_id'] ?? 0)) $plantilla = $p;
+        if (!$plantilla) { Session::flash('error', 'Elige una plantilla aprobada que solo use el nombre o el barrio.'); $this->redirigir('whatsapp/contactos'); }
+        $filtros = ['lista' => (string)($_POST['lista'] ?? ''), 'zona_tipo' => (string)($_POST['zona_tipo'] ?? '')];
+        $max = max(1, min(50000, (int)($_POST['cantidad'] ?? 200)));
+        $n = wa_contactos_encolar($db, $plantilla, $filtros, $max);
+        Auditoria::registrar('wa_contactos_invitados', $plantilla['nombre'] . " · $n en cola" . ($filtros['lista'] ? ' · lista ' . $filtros['lista'] : ''));
+        $cupo = (new WhatsApp())->cupoHoy();
+        Session::flash($n ? 'ok' : 'error', $n
+            ? num($n) . ' invitaciones en cola con "' . $plantilla['nombre'] . '". Salen solas entre 7 a. m. y 9 p. m., sin pasar del tope diario ('
+              . num($cupo['tope']) . '; hoy quedan ' . num($cupo['disponible']) . ').'
+            : 'No hay contactos por invitar con esos filtros.');
+        $this->redirigir('whatsapp/contactos');
+    }
+
+    /** POST: saca de la cola las invitaciones que aún no han salido. */
+    public function cancelarcontactos(): void
+    {
+        $this->accion('whatsapp/contactos');
+        $n = wa_contactos_cancelar(Database::conexion());
+        Auditoria::registrar('wa_contactos_cancelados', "$n invitaciones sacadas de la cola");
+        Session::flash('ok', num($n) . ' invitaciones salieron de la cola: no se enviarán.');
+        $this->redirigir('whatsapp/contactos');
+    }
+
     public function campanas(): void
     {
         Auth::requerirRol('direccion', 'coordinador');

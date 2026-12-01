@@ -38,6 +38,9 @@ if ($lanzadas) $salida['envios_masivos'] = $lanzadas;
 
 if ($forzar || ($hora >= 7 && $hora < (int)wa_cfg('WA_HORA_FIN', 21))) {
     $salida['envio'] = wa_procesar_cola($db, (int)wa_cfg('WA_LOTE', 60));
+    // Invitaciones a contactos de bases externas, con lo que quede del lote y del tope diario
+    $resto = (int)wa_cfg('WA_LOTE', 60) - (int)($salida['envio']['enviados'] ?? 0);
+    if ($resto > 0 && wa_contactos_listo($db)) $salida['contactos'] = wa_contactos_procesar($db, $resto);
 } else {
     $salida['envio'] = 'fuera del horario de envío';
 }

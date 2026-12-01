@@ -1,0 +1,389 @@
+<?php
+/**
+ * Contactos por invitar: bases externas (Excel o CSV) a las que se les escribe
+ * por WhatsApp para invitarlas a la red. NO son parte de la red de Diana:
+ * entran a ella solo cuando responden "Sí" al mensaje de inicio y completan el
+ * chat de registro (/conversemos/?r=…). Hasta entonces viven en wa_contactos.
+ *
+ * Flujo: importar → encolar por tandas (plantilla + filtros) → el cron envía
+ * respetando el tope diario compartido con la cola de la red → el webhook
+ * anota entregado / leído / respuesta / baja → al registrarse se enlazan con
+ * su registro en simpatizantes.
+ */
+
+/** Datos que una plantilla puede usar con un contacto (no tiene panel, líder ni puesto). */
+const WA_CONTACTO_VARIABLES = ['primer_nombre', 'nombre', 'zona'];
+
+/** Estados de envío y cómo se muestran. */
+const WA_CONTACTO_ESTADOS = [
+    'pendiente' => 'Por enviar', 'en_cola' => 'En cola', 'enviado' => 'Enviado',
+    'entregado' => 'Entregado', 'leido' => 'Leído', 'error' => 'Con error',
+];
+
+function wa_contactos_listo(PDO $db): bool
+{
+    return esquema_tiene($db, 'wa_contactos');
+}
+
+/* ======================= Lectura del archivo ======================= */
+
+/**
+ * Lee la primera hoja de un .xlsx (o un .csv) y devuelve [filas, error].
+ * Cada fila es una lista de textos; la primera es el encabezado.
+ */
+function wa_contactos_leer_archivo(string $ruta, string $nombreOriginal): array
+{
+    $ext = strtolower(pathinfo($nombreOriginal, PATHINFO_EXTENSION));
+    if ($ext === 'csv' || $ext === 'txt') return [wa_contactos_leer_csv($ruta), null];
+    if ($ext !== 'xlsx') return [[], 'El archivo debe ser Excel (.xlsx) o CSV.'];
+    if (!class_exists('ZipArchive') || !class_exists('XMLReader')) return [[], 'El servidor no puede leer Excel. Guarda el archivo como CSV y súbelo de nuevo.'];
+
+    $zip = new ZipArchive();
+    if ($zip->open($ruta) !== true) return [[], 'No se pudo abrir el Excel. ¿Está dañado o protegido con clave?'];
+
+    // Primera hoja según el libro (no siempre es sheet1.xml)
+    $hoja = 'xl/worksheets/sheet1.xml';
+    $libro = $zip->getFromName('xl/workbook.xml');
+    $rels = $zip->getFromName('xl/_rels/workbook.xml.rels');
+    if ($libro && $rels && preg_match('/<sheet\b[^>]*\br:id="([^"]+)"/', $libro, $m)
+        && preg_match('/<Relationship\b[^>]*Id="' . preg_quote($m[1], '/') . '"[^>]*Target="([^"]+)"/', $rels, $t)) {
+        $hoja = 'xl/' . ltrim(preg_replace('#^/?xl/#', '', $t[1]), '/');
+    }
+
+    // Textos compartidos
+    $textos = [];
+    if (($xml = $zip->getFromName('xl/sharedStrings.xml')) !== false) {
+        $r = new XMLReader();
+        $r->XML($xml, null, LIBXML_NONET | LIBXML_COMPACT);
+        // Ir al primer <si> y avanzar de hermano en hermano (read() + next() saltaría uno de cada dos)
+        while ($r->read() && !($r->nodeType === XMLReader::ELEMENT && $r->localName === 'si'));
+        $hay = $r->nodeType === XMLReader::ELEMENT && $r->localName === 'si';
+        while ($hay) {
+            $si = new SimpleXMLElement($r->readOuterXml());
+            $si->registerXPathNamespace('x', 'http://schemas.openxmlformats.org/spreadsheetml/2006/main');
+            $textos[] = implode('', array_map('strval', $si->xpath('.//x:t') ?: []));
+            $hay = $r->next('si');
+        }
+    }
+
+    $xml = $zip->getFromName($hoja);
+    $zip->close();
+    if ($xml === false) return [[], 'El Excel no tiene hojas con datos.'];
+
+    $filas = [];
+    $r = new XMLReader();
+    $r->XML($xml, null, LIBXML_NONET | LIBXML_COMPACT | LIBXML_PARSEHUGE);
+    while ($r->read() && !($r->nodeType === XMLReader::ELEMENT && $r->localName === 'row'));
+    $hay = $r->nodeType === XMLReader::ELEMENT && $r->localName === 'row';
+    while ($hay) {
+        $fila = new SimpleXMLElement($r->readOuterXml());
+        $hay = $r->next('row');
+        $valores = [];
+        foreach ($fila->c as $c) {
+            $col = wa_contactos_columna((string)$c['r']);
+            $tipo = (string)$c['t'];
+            if ($tipo === 's') $v = $textos[(int)$c->v] ?? '';
+            elseif ($tipo === 'inlineStr') $v = (string)($c->is->t ?? '');
+            else {
+                $v = (string)$c->v;
+                // Celulares y cédulas guardados como número (p. ej. 3001234567 o 3.001234567E9)
+                if ($v !== '' && is_numeric($v) && (str_contains($v, 'E') || str_contains($v, '.'))) $v = sprintf('%.0f', (float)$v);
+            }
+            $valores[$col] = trim($v);
+        }
+        if ($valores) {
+            $max = max(array_keys($valores));
+            $filas[] = array_map(fn($i) => $valores[$i] ?? '', range(0, $max));
+        }
+    }
+    return [$filas, null];
+}
+
+/** "AB12" → índice de columna 27 (A = 0). */
+function wa_contactos_columna(string $ref): int
+{
+    $letras = preg_replace('/\d+/', '', strtoupper($ref));
+    $n = 0;
+    foreach (str_split($letras) as $l) $n = $n * 26 + (ord($l) - 64);
+    return max(0, $n - 1);
+}
+
+function wa_contactos_leer_csv(string $ruta): array
+{
+    $texto = (string)file_get_contents($ruta);
+    $texto = preg_replace('/^\xEF\xBB\xBF/', '', $texto);
+    if (!mb_check_encoding($texto, 'UTF-8')) $texto = mb_convert_encoding($texto, 'UTF-8', 'Windows-1252');
+    $primera = strtok($texto, "\n");
+    $sep = substr_count($primera, ';') > substr_count($primera, ',') ? ';' : (substr_count($primera, "\t") > substr_count($primera, ',') ? "\t" : ',');
+    $filas = [];
+    $f = fopen('php://memory', 'r+');
+    fwrite($f, $texto); rewind($f);
+    while (($fila = fgetcsv($f, 0, $sep, '"', '')) !== false) $filas[] = array_map('trim', $fila);
+    fclose($f);
+    return $filas;
+}
+
+/** Texto en mayúsculas sin tildes ni signos, para comparar nombres de columnas y barrios. */
+function wa_contactos_normal(string $t): string
+{
+    $t = mb_strtoupper(trim($t));
+    $t = strtr($t, ['Á' => 'A', 'É' => 'E', 'Í' => 'I', 'Ó' => 'O', 'Ú' => 'U', 'Ü' => 'U', 'Ñ' => 'N']);
+    return trim(preg_replace('/\s+/', ' ', preg_replace('/[^A-Z0-9 ]+/', ' ', $t)));
+}
+
+/** Qué columna del archivo es cada dato, por el nombre del encabezado. */
+function wa_contactos_mapa_columnas(array $encabezado): array
+{
+    $alias = [
+        'nombre'    => ['NOMBRE', 'NOMBRES', 'NOMBRE COMPLETO', 'NOMBRES Y APELLIDOS'],
+        'telefono'  => ['CELULAR', 'TELEFONO', 'WHATSAPP', 'MOVIL', 'NUMERO', 'NUMERO CELULAR', 'TELEFONO CELULAR'],
+        'documento' => ['CEDULA', 'DOCUMENTO', 'CC', 'IDENTIFICACION', 'NUMERO DE DOCUMENTO'],
+        'ubicacion' => ['UBICACION', 'BARRIO', 'VEREDA', 'BARRIO VEREDA', 'BARRIO O VEREDA', 'SECTOR'],
+        'direccion' => ['DIRECCION'],
+        'zona_tipo' => ['ZONA DE ORIGEN', 'ZONA', 'TIPO DE ZONA', 'AREA'],
+        'ref'       => ['ID', 'CODIGO', 'CONSECUTIVO'],
+    ];
+    $mapa = [];
+    foreach ($encabezado as $i => $h) {
+        $h = wa_contactos_normal((string)$h);
+        foreach ($alias as $campo => $nombres) {
+            if (!isset($mapa[$campo]) && in_array($h, $nombres, true)) { $mapa[$campo] = $i; break; }
+        }
+    }
+    return $mapa;
+}
+
+/** Barrios y veredas por nombre normalizado (los nombres repetidos se descartan para no adivinar). */
+function wa_contactos_zonas(PDO $db): array
+{
+    $mapa = $vistos = [];
+    foreach ($db->query('SELECT id, nombre FROM zonas')->fetchAll(PDO::FETCH_ASSOC) as $z) {
+        $k = wa_contactos_normal($z['nombre']);
+        if (isset($vistos[$k])) { unset($mapa[$k]); continue; }
+        $vistos[$k] = true;
+        $mapa[$k] = (int)$z['id'];
+    }
+    return $mapa;
+}
+
+/**
+ * Importa las filas a wa_contactos. Un contacto por celular: los repetidos en el
+ * archivo y los que ya existían se saltan, y quien ya está en la red no se importa.
+ * Devuelve el conteo de lo que pasó con cada fila.
+ */
+function wa_contactos_importar(PDO $db, array $filas, string $lista): array
+{
+    $r = ['filas' => 0, 'nuevos' => 0, 'repetidos' => 0, 'ya_existian' => 0, 'en_la_red' => 0, 'sin_celular' => 0, 'sin_nombre' => 0, 'con_barrio' => 0, 'error' => null];
+    if (!$filas) { $r['error'] = 'El archivo está vacío.'; return $r; }
+    $col = wa_contactos_mapa_columnas(array_shift($filas));
+    if (!isset($col['nombre'], $col['telefono'])) {
+        $r['error'] = 'No encontré las columnas "Nombre" y "Celular" en la primera fila del archivo.';
+        return $r;
+    }
+    $zonas = wa_contactos_zonas($db);
+    $red = array_flip($db->query('SELECT telefono FROM simpatizantes')->fetchAll(PDO::FETCH_COLUMN));
+    $existentes = array_flip($db->query('SELECT telefono FROM wa_contactos')->fetchAll(PDO::FETCH_COLUMN));
+    $ins = $db->prepare('INSERT IGNORE INTO wa_contactos (lista, ref_externa, nombre, telefono, documento, ubicacion, zona_id, direccion, zona_tipo)
+                         VALUES (:l, :ref, :n, :t, :d, :u, :z, :dir, :zt)');
+    $vistos = [];
+    $db->beginTransaction();
+    try {
+        foreach ($filas as $f) {
+            $dato = fn(string $c) => isset($col[$c]) ? trim((string)($f[$col[$c]] ?? '')) : '';
+            if (implode('', $f) === '') continue;
+            $r['filas']++;
+            $tel = normalizar_celular($dato('telefono'));
+            if (!preg_match('/^3\d{9}$/', $tel)) { $r['sin_celular']++; continue; }
+            $nombre = normalizar_nombre($dato('nombre'));
+            if (mb_strlen($nombre) < 2) { $r['sin_nombre']++; continue; }
+            if (isset($vistos[$tel])) { $r['repetidos']++; continue; }
+            $vistos[$tel] = true;
+            if (isset($red[$tel])) { $r['en_la_red']++; continue; }
+            if (isset($existentes[$tel])) { $r['ya_existian']++; continue; }
+            $ubic = mb_substr($dato('ubicacion'), 0, 120);
+            $zonaId = $ubic !== '' ? ($zonas[wa_contactos_normal($ubic)] ?? null) : null;
+            if ($zonaId) $r['con_barrio']++;
+            $tipo = wa_contactos_normal($dato('zona_tipo'));
+            $doc = normalizar_documento($dato('documento'));
+            $ins->execute([
+                'l' => mb_substr($lista, 0, 80), 'ref' => mb_substr($dato('ref'), 0, 30) ?: null, 'n' => mb_substr($nombre, 0, 150), 't' => $tel,
+                'd' => error_documento($doc) === null ? $doc : null, 'u' => $ubic ?: null, 'z' => $zonaId,
+                'dir' => mb_substr($dato('direccion'), 0, 200) ?: null,
+                'zt' => str_starts_with($tipo, 'URB') ? 'urbana' : (str_starts_with($tipo, 'RUR') ? 'rural' : null),
+            ]);
+            $r['nuevos'] += $ins->rowCount();
+        }
+        $db->commit();
+    } catch (Throwable $e) {
+        $db->rollBack();
+        throw $e;
+    }
+    return $r;
+}
+
+/* ======================= Envío ======================= */
+
+/** Plantillas aprobadas que se pueden enviar a contactos (solo usan su nombre o su barrio). */
+function wa_contactos_plantillas(PDO $db): array
+{
+    $todas = $db->query("SELECT * FROM wa_plantillas WHERE estado_meta = 'APPROVED' AND compatible = 1 ORDER BY nombre")->fetchAll(PDO::FETCH_ASSOC);
+    return array_values(array_filter($todas, function ($p) {
+        $campos = array_filter(explode(',', (string)$p['variables']));
+        return count($campos) === (int)$p['num_variables'] && !array_diff($campos, WA_CONTACTO_VARIABLES);
+    }));
+}
+
+/** Condición SQL de los contactos que se pueden invitar, con filtros opcionales (lista, zona_tipo). */
+function wa_contactos_condicion(array $f): array
+{
+    $sql = " WHERE c.envio_estado = 'pendiente' AND c.baja_at IS NULL AND c.simpatizante_id IS NULL
+               AND NOT EXISTS (SELECT 1 FROM simpatizantes s WHERE s.telefono = c.telefono)";
+    $p = [];
+    if (($f['lista'] ?? '') !== '') { $sql .= ' AND c.lista = :lista'; $p['lista'] = $f['lista']; }
+    if (in_array($f['zona_tipo'] ?? '', ['urbana', 'rural'], true)) { $sql .= ' AND c.zona_tipo = :zt'; $p['zt'] = $f['zona_tipo']; }
+    return [$sql, $p];
+}
+
+function wa_contactos_contar_disponibles(PDO $db, array $f): int
+{
+    [$sql, $p] = wa_contactos_condicion($f);
+    $st = $db->prepare('SELECT COUNT(*) FROM wa_contactos c' . $sql);
+    $st->execute($p);
+    return (int)$st->fetchColumn();
+}
+
+/** Pone en cola hasta $max contactos con la plantilla elegida. Devuelve cuántos. */
+function wa_contactos_encolar(PDO $db, array $plantilla, array $f, int $max): int
+{
+    [$sql, $p] = wa_contactos_condicion($f);
+    $st = $db->prepare("UPDATE wa_contactos c SET c.envio_estado = 'en_cola', c.plantilla = :pl, c.idioma = :id, c.encolado_at = NOW(),
+                               c.intentos = 0, c.error_detalle = NULL" . $sql . ' ORDER BY c.id LIMIT ' . max(1, min($max, 50000)));
+    $st->execute($p + ['pl' => $plantilla['nombre'], 'id' => $plantilla['idioma'] ?: 'es']);
+    return $st->rowCount();
+}
+
+/** Saca de la cola lo que aún no ha salido. */
+function wa_contactos_cancelar(PDO $db): int
+{
+    return $db->exec("UPDATE wa_contactos SET envio_estado = 'pendiente', encolado_at = NULL WHERE envio_estado = 'en_cola'");
+}
+
+/** Mensajes a contactos enviados hoy (cuentan para el tope diario). */
+function wa_contactos_enviados_hoy(PDO $db): int
+{
+    return wa_contactos_listo($db) ? (int)$db->query('SELECT COUNT(*) FROM wa_contactos WHERE enviado_at >= CURDATE()')->fetchColumn() : 0;
+}
+
+/** Valores de las variables de la plantilla para un contacto. */
+function wa_contactos_valores(PDO $db, array $c, string $variables): array
+{
+    $vals = [];
+    foreach (array_filter(array_map('trim', explode(',', $variables))) as $campo) {
+        $vals[] = match ($campo) {
+            'primer_nombre' => mb_convert_case(mb_strtolower((string)strtok($c['nombre'], ' ')), MB_CASE_TITLE),
+            'nombre'        => $c['nombre'],
+            'zona'          => $c['zona_nombre'] ?: ($c['ubicacion'] ? mb_convert_case(mb_strtolower($c['ubicacion']), MB_CASE_TITLE) : 'Garzón'),
+            default         => '-',
+        };
+    }
+    return $vals;
+}
+
+/**
+ * Envía hasta $max contactos de la cola, sin pasar del tope diario
+ * (WA_LIMITE_DIARIO, compartido con la cola de la red).
+ */
+function wa_contactos_procesar(PDO $db, int $max = 50): array
+{
+    $r = ['enviados' => 0, 'errores' => 0, 'reintentos' => 0, 'omitidos' => 0, 'detenido' => null];
+    if (!wa_contactos_listo($db) || !wa_configurado() || $max < 1) return $r;
+    if ((int)$db->query("SELECT GET_LOCK('wa_cola', 0)")->fetchColumn() !== 1) { $r['detenido'] = 'Otro envío está en curso.'; return $r; }
+    try {
+        $hoy = (int)$db->query('SELECT COUNT(*) FROM wa_mensajes WHERE enviado_at >= CURDATE()')->fetchColumn() + wa_contactos_enviados_hoy($db);
+        $cupo = max(0, (int)wa_cfg('WA_LIMITE_DIARIO', 250) - $hoy);
+        if ($cupo === 0) { $r['detenido'] = 'Se alcanzó el tope diario de envíos.'; return $r; }
+
+        $lote = $db->query(
+            "SELECT c.*, z.nombre AS zona_nombre, p.variables
+             FROM wa_contactos c
+             LEFT JOIN zonas z ON z.id = c.zona_id
+             LEFT JOIN wa_plantillas p ON p.nombre = c.plantilla AND p.idioma = c.idioma
+             WHERE c.envio_estado = 'en_cola' ORDER BY c.encolado_at, c.id LIMIT " . min($max, $cupo)
+        )->fetchAll(PDO::FETCH_ASSOC);
+        $enRed = $db->prepare('SELECT id FROM simpatizantes WHERE telefono = :t LIMIT 1');
+        foreach ($lote as $c) {
+            $enRed->execute(['t' => $c['telefono']]);
+            if ($simp = $enRed->fetchColumn()) {   // se unió por otro medio mientras esperaba
+                $db->prepare("UPDATE wa_contactos SET envio_estado = 'pendiente', simpatizante_id = :s WHERE id = :id")->execute(['s' => $simp, 'id' => $c['id']]);
+                $r['omitidos']++; continue;
+            }
+            if ($c['baja_at']) {
+                $db->prepare("UPDATE wa_contactos SET envio_estado = 'pendiente' WHERE id = :id")->execute(['id' => $c['id']]);
+                $r['omitidos']++; continue;
+            }
+            $res = wa_enviar_plantilla($c['telefono'], $c['plantilla'], $c['idioma'] ?: 'es', wa_contactos_valores($db, $c, (string)$c['variables']));
+            if ($res['ok']) {
+                $db->prepare("UPDATE wa_contactos SET envio_estado = 'enviado', wamid = :w, enviado_at = NOW(), intentos = intentos + 1, error_detalle = NULL WHERE id = :id")
+                   ->execute(['w' => $res['wamid'], 'id' => $c['id']]);
+                $r['enviados']++;
+                continue;
+            }
+            if ($res['credenciales']) { $r['detenido'] = 'Meta rechazó el token (' . $res['detalle'] . '). Revisa WA_TOKEN.'; break; }
+            $definitivo = !$res['reintentar'] || (int)$c['intentos'] + 1 >= 3;
+            $db->prepare('UPDATE wa_contactos SET envio_estado = :e, intentos = intentos + 1, error_detalle = :d WHERE id = :id')
+               ->execute(['e' => $definitivo ? 'error' : 'en_cola', 'd' => mb_substr('(' . $res['codigo'] . ') ' . $res['detalle'], 0, 255), 'id' => $c['id']]);
+            $definitivo ? $r['errores']++ : $r['reintentos']++;
+            if (!$definitivo && in_array($res['codigo'], ['80007', '130429'], true)) { $r['detenido'] = 'Límite de velocidad de Meta: se reanuda en el próximo ciclo.'; break; }
+        }
+    } finally {
+        $db->query("SELECT RELEASE_LOCK('wa_cola')");
+    }
+    return $r;
+}
+
+/** Estado que avisa Meta (sent, delivered, read, failed) para un mensaje enviado a un contacto. */
+function wa_contactos_estado_webhook(PDO $db, string $tipo, string $wamid, int $ts, ?string $error = null): int
+{
+    if (!wa_contactos_listo($db)) return 0;
+    $sql = [
+        'sent'      => "UPDATE wa_contactos SET enviado_at = COALESCE(enviado_at, FROM_UNIXTIME(:ts)) WHERE wamid = :w",
+        'delivered' => "UPDATE wa_contactos SET entregado_at = COALESCE(entregado_at, FROM_UNIXTIME(:ts)),
+                               envio_estado = IF(envio_estado = 'enviado', 'entregado', envio_estado) WHERE wamid = :w",
+        'read'      => "UPDATE wa_contactos SET leido_at = COALESCE(leido_at, FROM_UNIXTIME(:ts)), entregado_at = COALESCE(entregado_at, FROM_UNIXTIME(:ts2)),
+                               envio_estado = IF(envio_estado IN ('enviado', 'entregado'), 'leido', envio_estado) WHERE wamid = :w",
+        'failed'    => "UPDATE wa_contactos SET envio_estado = 'error', error_detalle = :d WHERE wamid = :w",
+    ][$tipo] ?? null;
+    if (!$sql) return 0;
+    $p = ['ts' => $ts, 'w' => $wamid];
+    if ($tipo === 'read') $p['ts2'] = $ts;
+    if ($tipo === 'failed') { unset($p['ts']); $p['d'] = mb_substr((string)$error, 0, 255); }
+    $st = $db->prepare($sql);
+    $st->execute($p);
+    return $st->rowCount();
+}
+
+/** Contacto por su celular (o null). */
+function wa_contacto_por_telefono(PDO $db, string $telefono): ?array
+{
+    if (!wa_contactos_listo($db)) return null;
+    $st = $db->prepare('SELECT c.*, z.nombre AS zona_nombre FROM wa_contactos c LEFT JOIN zonas z ON z.id = c.zona_id WHERE c.telefono = :t LIMIT 1');
+    $st->execute(['t' => $telefono]);
+    return $st->fetch(PDO::FETCH_ASSOC) ?: null;
+}
+
+/** Cifras para el admin. */
+function wa_contactos_resumen(PDO $db): array
+{
+    $f = $db->query("SELECT COUNT(*) AS total,
+                            SUM(envio_estado = 'pendiente' AND baja_at IS NULL AND simpatizante_id IS NULL) AS por_enviar,
+                            SUM(envio_estado = 'en_cola') AS en_cola,
+                            SUM(enviado_at IS NOT NULL) AS enviados,
+                            SUM(entregado_at IS NOT NULL) AS entregados,
+                            SUM(leido_at IS NOT NULL) AS leidos,
+                            SUM(respuesta = 'si') AS si, SUM(respuesta = 'no') AS no,
+                            SUM(registrado_at IS NOT NULL) AS registrados,
+                            SUM(baja_at IS NOT NULL) AS bajas,
+                            SUM(envio_estado = 'error') AS errores
+                     FROM wa_contactos")->fetch(PDO::FETCH_ASSOC);
+    return array_map('intval', $f ?: []);
+}

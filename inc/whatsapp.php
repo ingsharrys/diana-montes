@@ -40,6 +40,7 @@ const WA_VARIABLES = [
 require_once __DIR__ . '/datos_personales.php';
 require_once __DIR__ . '/whatsapp_campanas.php';
 require_once __DIR__ . '/conversemos.php';
+require_once __DIR__ . '/whatsapp_contactos.php';
 
 /** Dirección pública del sitio (para los enlaces que van en los mensajes). */
 function wa_sitio(): string
@@ -346,7 +347,8 @@ function wa_procesar_cola(PDO $db, int $max = 50): array
              WHERE estado = 'pendiente' AND creado_at < NOW() - INTERVAL 2 DAY
                AND ocasion_id NOT IN (SELECT id FROM wa_ocasiones WHERE clave LIKE '" . WA_CAMPANA_PREFIJO . "%')"
         );
-        $hoy = (int)$db->query("SELECT COUNT(*) FROM wa_mensajes WHERE enviado_at >= CURDATE()")->fetchColumn();
+        // El tope diario es uno solo: mensajes a la red + invitaciones a contactos
+        $hoy = (int)$db->query("SELECT COUNT(*) FROM wa_mensajes WHERE enviado_at >= CURDATE()")->fetchColumn() + wa_contactos_enviados_hoy($db);
         $cupo = max(0, (int)wa_cfg('WA_LIMITE_DIARIO', 250) - $hoy);
         if ($cupo === 0) { $r['detenido'] = 'Se alcanzó el tope diario de envíos.'; return $r; }
 
@@ -484,6 +486,8 @@ function wa_procesar_webhook(PDO $db, array $payload): array
                 $st = $db->prepare($sql[$tipo]);
                 $st->execute($p);
                 $r['estados'] += $st->rowCount();
+                // Invitaciones a contactos (no están en wa_mensajes)
+                if ($st->rowCount() === 0) $r['estados'] += wa_contactos_estado_webhook($db, $tipo, $s['id'], $p['ts'] ?? time(), $p['d'] ?? null);
             }
 
             foreach ($v['messages'] ?? [] as $msg) {
@@ -505,6 +509,12 @@ function wa_procesar_webhook(PDO $db, array $payload): array
                 if (in_array($palabra, WA_PALABRAS_ELIMINAR, true) && solicitudes_listas($db)) {
                     // Pide borrar sus datos: deja de recibir mensajes ya y la solicitud llega a Admin › Datos personales
                     $resp = 'No encontramos un registro con este número. Si te registraste con otro celular, haz la solicitud en ' . wa_sitio() . '/eliminar-datos/';
+                    if (!$simpId && ($contacto = wa_contacto_por_telefono($db, $tel))) {
+                        // Contacto de una base externa: se borra de inmediato de la lista de invitados
+                        $db->prepare('DELETE FROM wa_contactos WHERE id = :id')->execute(['id' => $contacto['id']]);
+                        $r['bajas']++;
+                        $resp = 'Listo, borramos tus datos de nuestra lista de contactos y no te volveremos a escribir. ¡Gracias!';
+                    }
                     if ($simpId) {
                         $st = $db->prepare('SELECT nombre, documento FROM simpatizantes WHERE id = :id');
                         $st->execute(['id' => $simpId]);
@@ -522,12 +532,20 @@ function wa_procesar_webhook(PDO $db, array $payload): array
                     $db->prepare("UPDATE wa_mensajes SET estado = 'omitido', error_detalle = 'Se dio de baja' WHERE simpatizante_id = :id AND estado = 'pendiente'")->execute(['id' => $simpId]);
                     $r['bajas']++;
                     if (wa_configurado()) wa_enviar_texto($tel, 'Listo, no volverás a recibir mensajes automáticos de la campaña. Si cambias de opinión, responde VOLVER. ¡Gracias!');
+                } elseif (!$simpId && in_array($palabra, WA_PALABRAS_BAJA, true) && ($contacto = wa_contacto_por_telefono($db, $tel))) {
+                    $db->prepare("UPDATE wa_contactos SET baja_at = NOW(), envio_estado = IF(envio_estado = 'en_cola', 'pendiente', envio_estado) WHERE id = :id")->execute(['id' => $contacto['id']]);
+                    $r['bajas']++;
+                    if (wa_configurado()) wa_enviar_texto($tel, 'Listo, no volverás a recibir mensajes de la campaña. Si cambias de opinión, responde VOLVER. ¡Gracias!');
+                } elseif (!$simpId && in_array($palabra, WA_PALABRAS_VOLVER, true) && ($contacto = wa_contacto_por_telefono($db, $tel))) {
+                    $db->prepare('UPDATE wa_contactos SET baja_at = NULL WHERE id = :id')->execute(['id' => $contacto['id']]);
+                    $r['altas']++;
+                    if (wa_configurado()) wa_enviar_texto($tel, '¡Qué bueno tenerte de vuelta! 💜');
                 } elseif ($simpId && in_array($palabra, WA_PALABRAS_VOLVER, true)) {
                     $db->prepare('UPDATE simpatizantes SET wa_baja_at = NULL WHERE id = :id')->execute(['id' => $simpId]);
                     $r['altas']++;
                     if (wa_configurado()) wa_enviar_texto($tel, '¡Qué bueno tenerte de vuelta! Volverás a recibir nuestros saludos.');
                 } elseif (($resp = conv_respuesta($palabra)) && conv_listo($db)
-                          && ($origen = conv_origen($db, $simpId ? (int)$simpId : null, $msg['context']['id'] ?? null, ($msg['type'] ?? '') === 'button'))) {
+                          && ($origen = conv_origen($db, $simpId ? (int)$simpId : null, $msg['context']['id'] ?? null, ($msg['type'] ?? '') === 'button', $tel))) {
                     // Respondió Sí o No al mensaje "Conversemos": con Sí le llega su enlace al chat de datos
                     // (o, si su número no está registrado, la invitación a registrarse)
                     $r['conversemos'] = $simpId

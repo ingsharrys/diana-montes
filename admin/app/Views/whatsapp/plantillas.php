@@ -97,9 +97,10 @@ $marcaVieja = wa_con_marca_anterior($plantillas ?? []);
       <?php foreach ($plantillas as $p): if (!$p['compatible'] || $p['estado_meta'] !== 'APPROVED') continue; ?><option value="<?= (int)$p['id'] ?>"><?= e($p['nombre']) ?></option><?php endforeach; ?>
     </select>
     <input type="tel" name="telefono" data-tipo="celular" pattern="3[0-9]{9}" title="10 dígitos, empieza por 3" placeholder="Tu celular: 3XX XXX XXXX" aria-label="Celular de prueba" required>
+    <input type="text" name="nombre_prueba" maxlength="80" placeholder="Nombre para {{1}} (opcional)" aria-label="Nombre para la prueba" style="min-width:180px">
     <button class="btn btn-gold btn-mini" type="submit" <?= $configurado ? '' : 'disabled' ?>>Enviar prueba</button>
   </form>
-  <p class="muted small nota">Solo plantillas aprobadas. Usa datos de ejemplo (María, Docente…).</p>
+  <p class="muted small nota">Solo plantillas aprobadas. El nombre sale del que escribas; si lo dejas vacío, del registro de ese celular en la red o en los contactos; si no está en ninguno, se usa "María". Los demás datos son de ejemplo.</p>
 </section>
 <?php endif; ?>
 

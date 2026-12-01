@@ -405,6 +405,40 @@ function esquema_pasos(): array
               KEY idx_inv_tel (telefono)
             ) DEFAULT CHARSET=utf8mb4", 'registro por el chat de WhatsApp ("Quiero conocerte")'],
 
+        // ---------- Contactos por invitar: bases externas (Excel) que aún no son parte de la red ----------
+        ['wa_contactos', null, "CREATE TABLE IF NOT EXISTS wa_contactos (
+              id INT AUTO_INCREMENT PRIMARY KEY,
+              lista VARCHAR(80) NOT NULL,
+              ref_externa VARCHAR(30) NULL,
+              nombre VARCHAR(150) NOT NULL,
+              telefono VARCHAR(10) NOT NULL,
+              documento VARCHAR(20) NULL,
+              ubicacion VARCHAR(120) NULL,
+              zona_id INT NULL,
+              direccion VARCHAR(200) NULL,
+              zona_tipo ENUM('urbana','rural') NULL,
+              envio_estado ENUM('pendiente','en_cola','enviado','entregado','leido','error') NOT NULL DEFAULT 'pendiente',
+              plantilla VARCHAR(120) NULL,
+              idioma VARCHAR(10) NULL,
+              wamid VARCHAR(128) NULL,
+              intentos TINYINT UNSIGNED NOT NULL DEFAULT 0,
+              error_detalle VARCHAR(255) NULL,
+              encolado_at DATETIME NULL,
+              enviado_at DATETIME NULL,
+              entregado_at DATETIME NULL,
+              leido_at DATETIME NULL,
+              respuesta ENUM('si','no') NULL,
+              respondio_at DATETIME NULL,
+              simpatizante_id INT NULL,
+              registrado_at DATETIME NULL,
+              baja_at DATETIME NULL,
+              created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+              UNIQUE KEY uq_contacto_tel (telefono),
+              UNIQUE KEY uq_contacto_wamid (wamid),
+              KEY idx_contacto_envio (envio_estado, encolado_at),
+              KEY idx_contacto_lista (lista)
+            ) DEFAULT CHARSET=utf8mb4", 'contactos por invitar (bases de Excel que aún no son parte de la red)'],
+
         // ---------- Historias ciudadanas: relatos de la gente, con autorización de datos y de publicación ----------
         ['historias_ciudadanas', null, "CREATE TABLE IF NOT EXISTS historias_ciudadanas (
               id INT AUTO_INCREMENT PRIMARY KEY,
