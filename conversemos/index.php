@@ -97,7 +97,7 @@ if ($persona) {
     $datos = conv_paquete($db, $persona);
 } elseif ($invitacion) {
     $db->prepare('UPDATE wa_invitaciones SET abierto_at = NOW() WHERE id = :id AND abierto_at IS NULL')->execute(['id' => $invitacion['id']]);
-    $datos = conv_paquete($db, null) + ['pide_clave' => esquema_tiene($db, 'simpatizantes', 'clave_hash')];
+    $datos = conv_paquete($db, null);
 }
 $L = legal_datos($db);
 $wa = preg_replace('/\D/', '', (string)$L['legal_telefono']);
@@ -345,7 +345,7 @@ function escribir(op = {}) {
     if (entrada.tagName === 'INPUT') {
       entrada.type = { date: 'date', email: 'email', clave: 'password' }[op.tipo] || 'text';
       entrada.inputMode = { email: 'email', numero: 'numeric' }[op.tipo] || 'text';
-      entrada.autocomplete = op.tipo === 'clave' ? 'new-password' : 'off';
+      entrada.autocomplete = 'off';
       if (op.tipo === 'date') { entrada.max = new Date().toISOString().slice(0, 10); entrada.min = '1915-01-01'; }
     }
     entrada.disabled = false; entrada.value = op.valor || ''; entrada.placeholder = op.placeholder || 'Escribe aquí…';
@@ -546,7 +546,7 @@ async function conversar() {
 /** Últimas preguntas (dirección, correo y qué sueña) y despedida: las usan los dos modos. */
 async function completar(p, tiene) {
   if (!tiene.direccion) {
-    await bot('¿Me compartes tu dirección? 🏡 Así puedo invitarte personalmente cuando esté por tu sector.');
+    await bot('¿Me compartes tu dirección? 🏡 Así sé dónde encontrarte cuando vaya por tu sector.');
     await preguntar('direccion', { placeholder: 'Ej. Calle 5 # 8-20, casa azul', saltar: 'Prefiero no decirla' });
   }
   if (!tiene.email) {
@@ -561,6 +561,7 @@ async function completar(p, tiene) {
   return despedida(p, true);
 }
 
+/** Pregunta el género con botones; devuelve la clave elegida (mujer, hombre…). */
 async function preguntarGenero(generos) {
   await bot('¿Cómo te identificas?');
   const etiquetas = Object.values(generos);
@@ -569,7 +570,7 @@ async function preguntarGenero(generos) {
     const clave = Object.keys(generos).find(k => generos[k] === g);
     const m = yo(g);
     const res = await guardar('genero', clave);
-    if (res.ok) { m.visto(); return; }
+    if (res.ok) { m.visto(); return clave; }
     await bot(res.msg);
   }
 }
@@ -596,18 +597,13 @@ async function registro(p) {
   await preguntar('cumple', { tipo: 'date', placeholder: 'Fecha de nacimiento' }, fechaBonita);
   await bot('¡Anotado! 🎉');
 
-  await preguntarGenero(p.generos);
+  const genero = await preguntarGenero(p.generos);
 
   await bot('¿En qué barrio o vereda vives? Escribe el nombre y elígelo de la lista 👇');
   await preguntarLista('zona', p.zonas, 'Escribe tu barrio o vereda…');
 
   await bot('¿A qué te dedicas? 💼');
   await preguntarLista('profesion', p.profesiones, 'Escribe tu profesión u oficio…');
-
-  if (p.pide_clave) {
-    await bot('Ahora crea una clave 🔑 Con tu cédula y esa clave entras a tu panel en la página de Diana.');
-    await preguntar('clave', { tipo: 'clave', placeholder: 'Mínimo 6 caracteres' }, v => '•'.repeat(Math.min(v.length, 12)));
-  }
 
   await bot('Para guardar tus datos necesito tu autorización 🔒 Los usamos solo para mantenernos en contacto contigo y nunca los compartimos.');
   enlace('📄 Ver la política de datos', '/privacidad/', true);
@@ -625,8 +621,11 @@ async function registro(p) {
   if (r.msg === 'ya') {
     await bot(`¡${primer}, ya haces parte de la red! 💜`);
   } else {
-    await bot(`¡Listo, ${primer}! Ya haces parte de la red 💜`);
-    await bot(`Con tu cédula y tu clave puedes entrar a tu panel en *${CFG.sitio.replace(/^https?:\/\//, '')}/mi* 🙌`);
+    // Bienvenida y agradecimiento por registrarse
+    const bienvenida = { mujer: 'Bienvenida', hombre: 'Bienvenido' }[genero] || 'Te doy la bienvenida';
+    await bot(`¡${bienvenida} a la red, ${primer}! 💜`);
+    await bot('Gracias de corazón por confiarme tus datos. Significa mucho para mí.');
+    await bot('Cuando esté por tu sector me comunicaré contigo para escucharte 🤗');
   }
   return completar({ ...persona, primer }, persona.tiene);
 }
