@@ -82,16 +82,28 @@ function conv_respuesta(string $palabraNormalizada): ?string
  * "Enviar prueba" en Plantillas), también cuenta: solo esta plantilla tiene
  * botones Sí / No. Devuelve ['campana_id' => int] o null.
  */
-function conv_origen(PDO $db, ?int $simpId, ?string $contexto, bool $esBoton = false): ?array
+function conv_origen(PDO $db, ?int $simpId, ?string $contexto, bool $esBoton = false, ?string $telefono = null): ?array
 {
     if ($contexto) {
         $st = $db->prepare('SELECT clave, plantilla FROM wa_mensajes WHERE wamid = :w LIMIT 1');
         $st->execute(['w' => $contexto]);
         $m = $st->fetch(PDO::FETCH_ASSOC);
         if ($m) return in_array($m['plantilla'], CONV_PLANTILLAS_INICIO, true) ? ['campana_id' => conv_campana_de_clave($m['clave'])] : null;
+        // Invitación a un contacto de una base externa
+        if (wa_contactos_listo($db)) {
+            $st = $db->prepare('SELECT plantilla FROM wa_contactos WHERE wamid = :w LIMIT 1');
+            $st->execute(['w' => $contexto]);
+            $pl = $st->fetchColumn();
+            if ($pl !== false) return in_array($pl, CONV_PLANTILLAS_INICIO, true) ? ['campana_id' => 0] : null;
+        }
     }
     if ($esBoton) return ['campana_id' => 0];
-    if (!$simpId) return null;
+    if (!$simpId) {
+        // Contacto que escribió "si" a mano en los 7 días siguientes a su invitación
+        $c = $telefono ? wa_contacto_por_telefono($db, $telefono) : null;
+        return $c && $c['enviado_at'] && strtotime($c['enviado_at']) >= time() - 7 * 86400 && in_array($c['plantilla'], CONV_PLANTILLAS_INICIO, true)
+            ? ['campana_id' => 0] : null;
+    }
     $st = $db->prepare("SELECT clave FROM wa_mensajes WHERE simpatizante_id = :s AND plantilla IN (" . conv_lista_inicio($db) . ")
                           AND enviado_at >= NOW() - INTERVAL 7 DAY ORDER BY enviado_at DESC LIMIT 1");
     $st->execute(['s' => $simpId]);
@@ -109,6 +121,10 @@ function conv_responder_sin_registro(PDO $db, string $telefono, string $respuest
     $st = $db->prepare("SELECT COUNT(*) FROM wa_entrantes WHERE telefono = :t AND recibido_at >= NOW() - INTERVAL 60 SECOND");
     $st->execute(['t' => $telefono]);
     if ((int)$st->fetchColumn() > 1) return 'repetido';
+    // Si es un contacto de una base externa, queda anotada su respuesta
+    if (wa_contactos_listo($db)) {
+        $db->prepare('UPDATE wa_contactos SET respuesta = :r, respondio_at = NOW() WHERE telefono = :t')->execute(['r' => $respuesta, 't' => $telefono]);
+    }
     if (!wa_configurado()) return 'error';
     if ($respuesta === 'no') return wa_enviar_texto($telefono, CONV_TEXTO_NO)['ok'] ? 'gracias' : 'error';
     // Enlace personal al chat de registro: su celular ya queda asociado (no se le pregunta)
@@ -431,6 +447,7 @@ function conv_registrar(PDO $db, array $inv, array $datos): array
     }
     $lider = conv_lider_raiz($db);
     if (!$lider) return [false, 'El registro no está disponible en este momento. Intenta más tarde.', null];
+    $contacto = wa_contacto_por_telefono($db, $inv['telefono']);
     try {
         $nuevo = simpatizante_insertar($db, [
             'nombre' => $datos['nombre'], 'documento' => $datos['documento'], 'telefono' => $inv['telefono'],
@@ -438,12 +455,20 @@ function conv_registrar(PDO $db, array $inv, array $datos): array
             'zona_id' => $datos['zona_id'], 'profesion_id' => $datos['profesion_id'],
             'nivel' => 'simpatizante', 'lider_id' => $lider, 'referido_por' => null,
             'origen' => 'whatsapp',
+            // La dirección que traía la base de contactos (si la tenía)
+            'direccion' => $contacto['direccion'] ?? null,
+            // Clave inicial = su cédula; el panel le pide cambiarla la primera vez que entra
+            'clave_hash' => password_hash($datos['documento'], PASSWORD_DEFAULT), 'clave_cambiar' => 1,
         ]);
     } catch (PDOException $e) {
         if (es_error_duplicado($e)) return [false, 'Ese documento o celular ya está registrado en la red.', null];
         throw $e;
     }
     $db->prepare('UPDATE wa_invitaciones SET simpatizante_id = :s, registrado_at = NOW() WHERE id = :id')->execute(['s' => $nuevo['id'], 'id' => $inv['id']]);
+    if ($contacto) {   // el contacto ya es parte de la red
+        $db->prepare("UPDATE wa_contactos SET simpatizante_id = :s, registrado_at = NOW(), respuesta = COALESCE(respuesta, 'si') WHERE id = :id")
+           ->execute(['s' => $nuevo['id'], 'id' => $contacto['id']]);
+    }
     $db->prepare("INSERT INTO auditoria (usuario_id, accion, detalle, ip) VALUES (NULL, 'registro_whatsapp', :d, :ip)")
        ->execute(['d' => 'Doc ' . substr($datos['documento'], 0, 3) . '··· por el chat de WhatsApp', 'ip' => $_SERVER['REMOTE_ADDR'] ?? '']);
     return [true, '', conv_invitacion_a_datos($db, $inv)];
@@ -503,5 +528,19 @@ function conv_historial(PDO $db, string $modo, string $telefono, string $respond
             ['lado' => 'entra', 'texto' => $modo === 'registro' ? CONV_TEXTO_CONOCERTE : CONV_TEXTO_DATOS, 'hora' => conv_hora($enlace),
              'enlace' => $modo === 'registro' ? CONV_BOTON_CONOCERTE : CONV_BOTON],
         ],
+    ];
+}
+
+/** Lo que ya se sabe de quien abre el chat de registro, si venía de una base de contactos. */
+function conv_contacto_para_chat(PDO $db, string $telefono): ?array
+{
+    $c = wa_contacto_por_telefono($db, $telefono);
+    if (!$c) return null;
+    $nombre = normalizar_nombre((string)$c['nombre']);
+    return [
+        'nombre'  => error_nombre_persona($nombre) === null ? $nombre : null,
+        'primer'  => mb_convert_case(mb_strtolower((string)strtok($nombre, ' ')), MB_CASE_TITLE),
+        'zona_id' => $c['zona_id'] ? (int)$c['zona_id'] : null,
+        'zona'    => $c['zona_nombre'],
     ];
 }

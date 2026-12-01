@@ -252,7 +252,8 @@ class WhatsApp extends Model
     /** Cuántos mensajes puede enviar hoy la plataforma todavía (tope diario). */
     public function cupoHoy(): array
     {
-        $hoy = (int)($this->consultarUno('SELECT COUNT(*) c FROM wa_mensajes WHERE enviado_at >= CURDATE()')['c'] ?? 0);
+        // Un solo tope diario: mensajes a la red + invitaciones a contactos
+        $hoy = (int)($this->consultarUno('SELECT COUNT(*) c FROM wa_mensajes WHERE enviado_at >= CURDATE()')['c'] ?? 0) + wa_contactos_enviados_hoy($this->db);
         $pendientes = (int)($this->consultarUno("SELECT COUNT(*) c FROM wa_mensajes WHERE estado = 'pendiente'")['c'] ?? 0);
         $tope = (int)wa_cfg('WA_LIMITE_DIARIO', 250);
         return ['tope' => $tope, 'enviados_hoy' => $hoy, 'disponible' => max(0, $tope - $hoy), 'pendientes' => $pendientes];

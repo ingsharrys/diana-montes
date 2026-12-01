@@ -97,7 +97,7 @@ if ($persona) {
     $datos = conv_paquete($db, $persona);
 } elseif ($invitacion) {
     $db->prepare('UPDATE wa_invitaciones SET abierto_at = NOW() WHERE id = :id AND abierto_at IS NULL')->execute(['id' => $invitacion['id']]);
-    $datos = conv_paquete($db, null);
+    $datos = conv_paquete($db, null) + ['contacto' => conv_contacto_para_chat($db, (string)$invitacion['telefono'])];
 }
 $L = legal_datos($db);
 $wa = preg_replace('/\D/', '', (string)$L['legal_telefono']);
@@ -577,9 +577,24 @@ async function preguntarGenero(generos) {
 
 /** Registro de alguien que aún no está en la red ("Quiero conocerte"). */
 async function registro(p) {
-  await bot('¡Qué bueno que estés aquí! 💜 Son unas preguntas cortitas para conocerte.');
-  await bot('Para empezar, ¿cómo te llamas? Escríbeme tu nombre completo ✍️');
-  const nombre = await preguntar('nombre', { placeholder: 'Nombres y apellidos' });
+  // Si venía de una base de contactos ya sabemos su nombre y quizá su barrio: solo se confirman
+  const c = p.contacto || {};
+  let nombre = null;
+  if (c.nombre) {
+    await bot(`¡Qué bueno que estés aquí, ${c.primer}! 💜 Son unas preguntas cortitas para conocerte.`);
+    await bot(`Para empezar, ¿tu nombre completo es *${c.nombre}*?`);
+    const r = await botones(['Sí, así es', 'Corregirlo']);
+    yo(r).visto();
+    if (r === 'Sí, así es') {
+      const g = await guardar('nombre', c.nombre);
+      if (g.ok) nombre = g.msg;
+    }
+    if (!nombre) await bot('Escríbeme tu nombre completo, por favor ✍️');
+  } else {
+    await bot('¡Qué bueno que estés aquí! 💜 Son unas preguntas cortitas para conocerte.');
+    await bot('Para empezar, ¿cómo te llamas? Escríbeme tu nombre completo ✍️');
+  }
+  if (!nombre) nombre = await preguntar('nombre', { placeholder: 'Nombres y apellidos' });
   const primer = nombre.split(' ')[0];
   await bot(`¡Mucho gusto, ${primer}! 🤗`);
 
@@ -599,8 +614,17 @@ async function registro(p) {
 
   const genero = await preguntarGenero(p.generos);
 
-  await bot('¿En qué barrio o vereda vives? Escribe el nombre y elígelo de la lista 👇');
-  await preguntarLista('zona', p.zonas, 'Escribe tu barrio o vereda…');
+  let zonaLista = false;
+  if (c.zona_id) {
+    await bot(`¿Vives en *${c.zona}*?`);
+    const z = await botones(['Sí', 'No, en otro lugar']);
+    yo(z).visto();
+    zonaLista = z === 'Sí' && (await guardar('zona', c.zona_id)).ok;
+  }
+  if (!zonaLista) {
+    await bot('¿En qué barrio o vereda vives? Escribe el nombre y elígelo de la lista 👇');
+    await preguntarLista('zona', p.zonas, 'Escribe tu barrio o vereda…');
+  }
 
   await bot('¿A qué te dedicas? 💼');
   await preguntarLista('profesion', p.profesiones, 'Escribe tu profesión u oficio…');
@@ -625,6 +649,7 @@ async function registro(p) {
     const bienvenida = { mujer: 'Bienvenida', hombre: 'Bienvenido' }[genero] || 'Te doy la bienvenida';
     await bot(`¡${bienvenida} a la red, ${primer}! 💜`);
     await bot('Gracias de corazón por confiarme tus datos. Significa mucho para mí.');
+    await bot(`Ya tienes tu panel en *${CFG.sitio.replace(/^https?:\/\//, '')}/mi* 🙌 Tu usuario y tu clave son tu número de cédula. Al entrar por primera vez te pediré crear una clave nueva, solo tuya 🔐`);
     await bot('Cuando esté por tu sector me comunicaré contigo para escucharte 🤗');
   }
   return completar({ ...persona, primer }, persona.tiene);
