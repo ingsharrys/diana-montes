@@ -79,6 +79,22 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             unset($_SESSION['conv_r'], $_SESSION['conv_reg']);
             $responder(true, $msg, 200, ['persona' => conv_paquete($db, conv_por_token($db, $t))]);
         }
+        if ($campo === 'contacto') {
+            // Contacto de una base externa: su nombre y su cédula se toman de la base (la cédula nunca viaja al navegador)
+            $c = wa_contacto_por_telefono($db, (string)$invitacion['telefono']);
+            $out = ['nombre' => null, 'documento' => false];
+            if ($c) {
+                $n = conv_registro_campo($db, 'nombre', (string)$c['nombre'], $reg);
+                if ($n[0]) $out['nombre'] = $n[1];
+                if (!empty($c['documento'])) {
+                    $d = conv_registro_campo($db, 'documento', (string)$c['documento'], $reg);
+                    if ($d[0]) $out['documento'] = true;
+                    elseif (($d[2] ?? '') === 'registrado') { $_SESSION['conv_reg'] = $reg; $responder(false, (string)$d[1], 200, $out + ['fin' => 'registrado']); }
+                }
+            }
+            $_SESSION['conv_reg'] = $reg;
+            $responder(true, '', 200, $out);
+        }
         $r = conv_registro_campo($db, $campo, $valor, $reg);
         $_SESSION['conv_reg'] = $reg;
         $responder($r[0], (string)$r[1], 200, isset($r[2]) ? ['fin' => $r[2]] : []);
@@ -577,29 +593,27 @@ async function preguntarGenero(generos) {
 
 /** Registro de alguien que aún no está en la red ("Quiero conocerte"). */
 async function registro(p) {
-  // Si venía de una base de contactos ya sabemos su nombre y quizá su barrio: solo se confirman
+  // Si venía de una base de contactos, su nombre y su cédula ya están: no se preguntan
   const c = p.contacto || {};
-  let nombre = null;
-  if (c.nombre) {
-    await bot(`¡Qué bueno que estés aquí, ${c.primer}! 💜 Son unas preguntas cortitas para conocerte.`);
-    await bot(`Para empezar, ¿tu nombre completo es *${c.nombre}*?`);
-    const r = await botones(['Sí, así es', 'Corregirlo']);
-    yo(r).visto();
-    if (r === 'Sí, así es') {
-      const g = await guardar('nombre', c.nombre);
-      if (g.ok) nombre = g.msg;
-    }
-    if (!nombre) await bot('Escríbeme tu nombre completo, por favor ✍️');
+  let nombre = null, conCedula = false;
+  if (p.contacto) {
+    const g = await guardar('contacto', '');
+    if (g.fin === 'registrado') { await bot(g.msg); return terminarSinGuardar(); }
+    nombre = g.nombre || null;
+    conCedula = !!g.documento;
+  }
+  if (nombre) {
+    await bot(`¡Qué bueno que estés aquí, ${nombre.split(' ')[0]}! 💜 Son unas preguntas cortitas para conocerte.`);
   } else {
     await bot('¡Qué bueno que estés aquí! 💜 Son unas preguntas cortitas para conocerte.');
     await bot('Para empezar, ¿cómo te llamas? Escríbeme tu nombre completo ✍️');
+    nombre = await preguntar('nombre', { placeholder: 'Nombres y apellidos' });
+    await bot(`¡Mucho gusto, ${nombre.split(' ')[0]}! 🤗`);
   }
-  if (!nombre) nombre = await preguntar('nombre', { placeholder: 'Nombres y apellidos' });
   const primer = nombre.split(' ')[0];
-  await bot(`¡Mucho gusto, ${primer}! 🤗`);
 
-  await bot('¿Cuál es tu número de cédula? Lo necesito para tu registro en la red.');
-  for (;;) {
+  if (!conCedula) await bot('¿Cuál es tu número de cédula? Lo necesito para tu registro en la red.');
+  for (; !conCedula;) {
     const v = await escribir({ tipo: 'numero', placeholder: 'Solo números, sin puntos' });
     const m = yo(v);
     const r = await guardar('documento', v);
