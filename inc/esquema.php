@@ -392,6 +392,10 @@ function esquema_pasos(): array
               KEY idx_conv_campana (campana_id, respuesta)
             ) DEFAULT CHARSET=utf8mb4", 'respuestas Sí / No y chat de datos ("Conversemos")'],
 
+        // ---------- Dirección y correo de los simpatizantes (los pide el chat de WhatsApp) ----------
+        ['simpatizantes', 'direccion', 'ALTER TABLE simpatizantes ADD COLUMN direccion VARCHAR(200) NULL', 'dirección de los simpatizantes (chat de WhatsApp)'],
+        ['simpatizantes', 'email', 'ALTER TABLE simpatizantes ADD COLUMN email VARCHAR(150) NULL', 'correo de los simpatizantes (chat de WhatsApp)'],
+
         // ---------- Registro por el chat: enlace personal para celulares que aún no están en la red ----------
         ['wa_invitaciones', null, "CREATE TABLE IF NOT EXISTS wa_invitaciones (
               id INT AUTO_INCREMENT PRIMARY KEY,
