@@ -223,7 +223,11 @@ function conv_por_token(PDO $db, string $token): ?array
 {
     if (!preg_match('/^[a-f0-9]{32}$/', $token) || !conv_listo($db)) return null;
     $conGenero = esquema_tiene($db, 'simpatizantes', 'genero');
-    $st = $db->prepare('SELECT c.id AS conv_id, c.completado_at, c.enlace_at, c.respondio_at, c.campana_id, s.telefono, s.id, s.nombre, s.fecha_nacimiento, s.zona_id, s.direccion, s.email,
+    // Dirección y correo se agregaron después a la tabla: si aún no existen, el chat no los pregunta
+    $conDir  = esquema_tiene($db, 'simpatizantes', 'direccion');
+    $conMail = esquema_tiene($db, 'simpatizantes', 'email');
+    $st = $db->prepare('SELECT c.id AS conv_id, c.completado_at, c.enlace_at, c.respondio_at, c.campana_id, s.telefono, s.id, s.nombre, s.fecha_nacimiento, s.zona_id,
+                               ' . ($conDir ? 's.direccion' : 'NULL AS direccion') . ', ' . ($conMail ? 's.email' : 'NULL AS email') . ',
                                s.profesion_id, ' . ($conGenero ? 's.genero' : 'NULL AS genero') . ', z.nombre AS zona, p.nombre AS profesion
                         FROM wa_conversemos c
                         JOIN simpatizantes s ON s.id = c.simpatizante_id
@@ -234,6 +238,8 @@ function conv_por_token(PDO $db, string $token): ?array
     $f = $st->fetch(PDO::FETCH_ASSOC);
     if (!$f || !$f['enlace_at'] || strtotime($f['enlace_at']) < time() - CONV_DIAS_ENLACE * 86400) return null;
     $f['pide_genero'] = $conGenero;
+    $f['col_direccion'] = $conDir;
+    $f['col_email'] = $conMail;
     return $f;
 }
 
@@ -248,8 +254,8 @@ function conv_datos_chat(array $p): array
         'zona'       => $p['zona'],
         'tiene'      => [
             'cumple'    => !empty($p['fecha_nacimiento']),
-            'direccion' => trim((string)$p['direccion']) !== '',
-            'email'     => trim((string)$p['email']) !== '',
+            'direccion' => empty($p['col_direccion']) || trim((string)$p['direccion']) !== '',
+            'email'     => empty($p['col_email']) || trim((string)$p['email']) !== '',
             'profesion' => !empty($p['profesion_id']) && $p['profesion'] !== 'Otra',
             'genero'    => !$p['pide_genero'] || !empty($p['genero']),
         ],
@@ -294,12 +300,12 @@ function conv_guardar(PDO $db, array $p, string $campo, string $valor): array
         case 'direccion':
             $d = preg_replace('/\s+/u', ' ', $valor);
             if (mb_strlen($d) < 4 || mb_strlen($d) > 200) return [false, 'Escríbela un poquito más completa, por ejemplo: Calle 5 # 8-20.'];
-            $set('direccion', $d);
+            if (!empty($p['col_direccion'])) $set('direccion', $d);
             return [true, $d];
         case 'email':
             $c = mb_strtolower($valor);
             if ($e = error_correo($c)) return [false, $e];
-            $set('email', $c);
+            if (!empty($p['col_email'])) $set('email', $c);
             return [true, $c];
         case 'genero':
             if (!$p['pide_genero'] || !isset(GENEROS[$valor])) return [false, 'Elige una de las opciones.'];
