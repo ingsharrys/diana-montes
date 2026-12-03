@@ -120,7 +120,7 @@ function legal_abrir(string $clave, string $descripcion): void
 <body>
 <header class="barra">
   <div class="barra-in">
-    <a class="logo" href="#inicio" aria-label="Diana Montes, ir al inicio">
+    <a class="logo" href="../" aria-label="Diana Montes, ir al inicio">
     <img src="../assets/logo/logo_diana_blanco.png" alt="Diana Montes" width="130px" height="auto">
   </a>
   </div>

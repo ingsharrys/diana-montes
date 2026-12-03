@@ -732,10 +732,10 @@ include 'include/navbar.php';
             </li>
           </ol>
 
-          <aside class="join-info" aria-label="Cómo funciona la panel de simpatizantes">
+          <aside class="join-info" aria-label="Cómo funciona el panel de simpatizantes">
             <p>
               <svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><path fill="currentColor" d="M12 21s-7.5-4.6-9.4-9.2C1.3 8.6 3.4 5 6.9 5c2 0 3.6 1.1 5.1 2.9C13.5 6.1 15.1 5 17.1 5c3.5 0 5.6 3.6 4.3 6.8C19.5 16.4 12 21 12 21z"/></svg>
-              <strong class="accent-text">Información sobre la panel de simpatizantes</strong>
+              <strong class="accent-text">Información sobre el panel de simpatizantes</strong>
               Al registrarte tendrás acceso a un panel personal. Si alguien te compartió su enlace de invitación, tu registro quedará asociado a esa referencia. También podrás registrarte directamente y compartir tu propio enlace con otras personas.
             </p>
           </aside>
