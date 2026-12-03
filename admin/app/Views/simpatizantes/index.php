@@ -22,7 +22,7 @@
 <div class="invita-box">
   <span class="ib-ico">🤝</span>
   <span class="ib-txt">
-    <b><?= $esEnlacePropio ? 'Tu enlace de invitación' : 'Enlace de invitación de la campaña (red directa de Diana)' ?></b>
+    <b><?= $esEnlacePropio ? 'Tu enlace de invitación' : 'Enlace de invitación de la campaña' ?></b>
     <span id="miEnlace"><?= e($miEnlace) ?></span>
   </span>
   <span class="ib-btns">
@@ -36,7 +36,7 @@
     <span class="qr-img" id="qrImg"></span>
     <span class="qr-txt">
       <b>Tu QR de invitación</b>
-      Imprímelo en volantes, afiches o en tu negocio: quien lo escanee llega al registro y queda en tu red.
+      Imprímelo en volantes, afiches o en tu negocio: quien lo escanee llega al registro y queda en tu panel.
       <button type="button" class="btn-wa" onclick="descargarQr()">⬇ Descargar QR</button>
     </span>
   </span>
@@ -63,7 +63,7 @@
 </form>
 
 <?php if ($ct = \Core\Session::get('clave_temporal')): unset($_SESSION['clave_temporal']);
-  $msgClave = '¡Hola ' . strtok($ct['nombre'], ' ') . '! 👋 Este es tu acceso al panel de la red de Diana Montes: '
+  $msgClave = '¡Hola ' . strtok($ct['nombre'], ' ') . '! 👋 Este es tu acceso al panel de Diana Montes: '
             . rtrim(LANDING_URL, '/') . '/mi/ · Usuario: ' . $ct['documento'] . ' · Clave temporal: ' . $ct['clave']
             . ' (al entrar te pedirá crear una nueva).'; ?>
 <div class="alert alert-ok clave-temp" style="font-weight:500">
@@ -78,7 +78,7 @@
   <div class="tbl-wrap">
   <table>
     <tr><th>Nombre</th><th>Documento</th><th>WhatsApp</th><th>Zona</th><th>Profesión</th><th>Compromiso</th>
-        <?php if ($redActiva): ?><th style="text-align:center" title="Invitados que se registraron con su enlace personal · puntos y nivel en la red">Invitados · puntos</th><?php endif; ?>
+        <?php if ($redActiva): ?><th style="text-align:center" title="Invitados que se registraron con su enlace personal · puntos y nivel del panel">Invitados · puntos</th><?php endif; ?>
         <th>Líder</th><th>Registro</th>
         <?php if ($redActiva): ?><th>Panel</th><?php endif; ?></tr>
     <?php if (!$lista): ?>
