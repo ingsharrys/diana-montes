@@ -16,33 +16,36 @@
 
     RewriteEngine On
 
-    # Excluir las peticiones a la API de las redirecciones
+    # Excluir las peticiones a la API y al administrador
     RewriteRule ^(api|admin)(/|$) - [L]
 
     # Redireccionar las URL originales de las políticas
     RewriteCond %{REQUEST_METHOD} ^(GET|HEAD)$
     RewriteCond %{THE_REQUEST} \s/+(.*/)?politicas/(privacidad|terminos|eliminar-datos)(\.php)?[\s?] [NC]
-    RewriteRule ^politicas/(privacidad|terminos|eliminar-datos)(\.php)?$ $1/ [R=301,L]
+    RewriteCond %{REQUEST_URI} ^(/(?:[^/]+/)*)politicas/(privacidad|terminos|eliminar-datos)(\.php)?$
+    RewriteRule ^politicas/(privacidad|terminos|eliminar-datos)(\.php)?$ %1$1/ [R=302,L]
 
     # Agregar barra final a las URL de las políticas
     RewriteCond %{REQUEST_METHOD} ^(GET|HEAD)$
-    RewriteRule ^(privacidad|terminos|eliminar-datos)$ $1/ [R=301,L]
+    RewriteCond %{REQUEST_URI} ^(/(?:[^/]+/)*)(privacidad|terminos|eliminar-datos)$
+    RewriteRule ^(privacidad|terminos|eliminar-datos)$ %1$1/ [R=302,L]
 
     # Cargar internamente las políticas
-    RewriteRule ^privacidad/?$ politicas/privacidad.php [L]
-    RewriteRule ^terminos/?$ politicas/terminos.php [L]
-    RewriteRule ^eliminar-datos/?$ politicas/eliminar-datos.php [L]
+    RewriteCond %{REQUEST_URI} ^(/(?:[^/]+/)*)(privacidad|terminos|eliminar-datos)/?$
+    RewriteRule ^(privacidad|terminos|eliminar-datos)/?$ %1politicas/$1.php [END]
 
     # Eliminar .php solamente en peticiones GET y HEAD
     RewriteCond %{REQUEST_METHOD} ^(GET|HEAD)$
-    RewriteCond %{THE_REQUEST} \s/+(.+?)\.php[\s?] [NC]
-    RewriteRule ^(.+)\.php$ $1 [R=301,L]
+    RewriteCond %{THE_REQUEST} \s/+[^\s?]+\.php[\s?] [NC]
+    RewriteCond %{REQUEST_URI} ^(/[^/].*)\.php$
+    RewriteRule ^(.+)\.php$ %1 [R=302,L]
 
     # Cargar archivos PHP sin extensión
     RewriteCond %{REQUEST_FILENAME} !-d
     RewriteCond %{REQUEST_FILENAME} !-f
     RewriteCond %{REQUEST_FILENAME}.php -f
-    RewriteRule ^(.+)$ $1.php [L]
+    RewriteCond %{REQUEST_URI} ^(/[^/].*)$
+    RewriteRule ^(.+)$ %1.php [END]
 
 </IfModule>
 # END URL AMIGABLES

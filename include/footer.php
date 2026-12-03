@@ -13,13 +13,13 @@
           <li><a href="#usted">¿Y tú, por qué haces lo que haces?</a></li>
           <li><a href="#garzon">Hablemos de Garzón</a></li>
           <li><a href="#conversemos">Conversemos</a></li>
-          <li><a href="#sumate">Súmate a la red</a></li>
+          <li><a href="#sumate">Súmate</a></li>
         </ul>
       </nav>
       <div class="footer-legal" id="politica">
-        <p><a href="./politicas/privacidad.php">Política de privacidad</a></p>
-        <p><a href="./politicas/terminos.php">Condiciones del servicio</a></p>
-        <p><a href="./politicas/eliminar-datos.php">Eliminar mis datos</a></p>
+        <p><a href="./privacidad.php">Política de privacidad</a></p>
+        <p><a href="./terminos.php">Condiciones del servicio</a></p>
+        <p><a href="./eliminar-datos.php">Eliminar mis datos</a></p>
       </div>
     </div>
     <div class="container footer-bottom">
@@ -37,7 +37,7 @@
         </span>
         <span class="login-option-text">
           <strong>Soy simpatizante</strong>
-          <span>Mira tu red, tus puntos, tus tareas y tu enlace para invitar.</span>
+          <span>Mira tu panel, tus puntos, tus tareas y tu enlace para invitar.</span>
         </span>
         <span class="login-option-arrow" aria-hidden="true">→</span>
       </a>

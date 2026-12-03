@@ -705,7 +705,7 @@ include 'include/navbar.php';
     <section class="section section-tint" id="sumate" aria-labelledby="sumate-title">
       <div class="container join-grid">
         <div class="join-intro">
-          <p class="pill">Súmate a la red</p>
+          <p class="pill">¡Súmate!</p>
           <h2 id="sumate-title" class="section-title join-title">Mantengamos el contacto</h2>
 
           <ol class="steps">
@@ -726,16 +726,16 @@ include 'include/navbar.php';
             <li class="step">
               <span class="step-num" aria-hidden="true">3</span>
               <div>
-                <h3>Accede a tu red</h3>
+                <h3>Accede a tu panel</h3>
                 <p>Ingresa a tu panel y consulta tu enlace personal para compartir la invitación con otras personas.</p>
               </div>
             </li>
           </ol>
 
-          <aside class="join-info" aria-label="Cómo funciona la red">
+          <aside class="join-info" aria-label="Cómo funciona la panel de simpatizantes">
             <p>
               <svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><path fill="currentColor" d="M12 21s-7.5-4.6-9.4-9.2C1.3 8.6 3.4 5 6.9 5c2 0 3.6 1.1 5.1 2.9C13.5 6.1 15.1 5 17.1 5c3.5 0 5.6 3.6 4.3 6.8C19.5 16.4 12 21 12 21z"/></svg>
-              <strong class="accent-text">Información sobre la red</strong>
+              <strong class="accent-text">Información sobre la panel de simpatizantes</strong>
               Al registrarte tendrás acceso a un panel personal. Si alguien te compartió su enlace de invitación, tu registro quedará asociado a esa referencia. También podrás registrarte directamente y compartir tu propio enlace con otras personas.
             </p>
           </aside>

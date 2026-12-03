@@ -6,9 +6,9 @@
 require_once __DIR__ . '/datos_personales.php';
 
 const LEGAL_PAGINAS = [
-    'privacidad'     => ['Política de privacidad',        './privacidad.php'],
-    'terminos'       => ['Condiciones del servicio',      './terminos.php'],
-    'eliminar-datos' => ['Eliminación de datos',          './eliminar-datos.php'],
+    'privacidad'     => ['Política de privacidad',        '../privacidad/'],
+    'terminos'       => ['Condiciones del servicio',      '../terminos/'],
+    'eliminar-datos' => ['Eliminación de datos',          '../eliminar-datos/'],
 ];
 
 /** Escapa texto para HTML (no depende del config de la landing). */
