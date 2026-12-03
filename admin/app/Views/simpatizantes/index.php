@@ -27,7 +27,7 @@
   </span>
   <span class="ib-btns">
     <a class="btn-wa" target="_blank" rel="noopener"
-       href="https://wa.me/?text=<?= rawurlencode("¡Hola! 👋 Nos encantaría contar contigo en el equipo de Diana Montes. 💗 ¡Súmate, eres importante para nosotros!. Regístrate aquí, toma menos de un minuto: " . $miEnlace) ?>">
+       href="https://wa.me/?text=<?= rawurlencode("¡Hola! 👋 Nos encantaría contar contigo en el equipo de Diana Montes. 💗 ¡Súmate, eres importante para nosotros!. Regístrate aquí, toma menos de un minuto: 👇 " . $miEnlace) ?>">
        📲 Invitar por WhatsApp</a>
     <button type="button" class="btn-copiar" onclick="copiarEnlace(this)">🔗 Copiar enlace</button>
     <button type="button" class="btn-copiar" onclick="verQr()">▦ Ver QR</button>
