@@ -41,6 +41,7 @@ require_once __DIR__ . '/datos_personales.php';
 require_once __DIR__ . '/whatsapp_campanas.php';
 require_once __DIR__ . '/conversemos.php';
 require_once __DIR__ . '/whatsapp_contactos.php';
+require_once __DIR__ . '/whatsapp_fechas.php';
 
 /** Dirección pública del sitio (para los enlaces que van en los mensajes). */
 function wa_sitio(): string
@@ -117,6 +118,8 @@ function wa_eventos_registro(PDO $db, int $nuevoId, ?int $referidoPor): void
  */
 function wa_regla_hoy(string $regla, DateTimeImmutable $hoy): bool
 {
+    // 'AAAA-MM-DD': una sola vez, en esa fecha (fechas especiales puntuales)
+    if (preg_match('/^\d{4}-\d{2}-\d{2}$/', $regla)) return $hoy->format('Y-m-d') === $regla;
     if (preg_match('/^(\d{2})-(\d{2})$/', $regla, $m)) {
         return $hoy->format('m-d') === "$m[1]-$m[2]";
     }
@@ -133,6 +136,7 @@ function wa_regla_texto(?string $regla): string
     $meses = ['', 'enero', 'febrero', 'marzo', 'abril', 'mayo', 'junio', 'julio', 'agosto', 'septiembre', 'octubre', 'noviembre', 'diciembre'];
     $dias  = ['domingo', 'lunes', 'martes', 'miércoles', 'jueves', 'viernes', 'sábado'];
     $orden = ['', 'primer', 'segundo', 'tercer', 'cuarto', 'quinto'];
+    if (preg_match('/^(\d{4})-(\d{2})-(\d{2})$/', (string)$regla, $m)) return (int)$m[3] . ' de ' . ($meses[(int)$m[2]] ?? '?') . ' de ' . $m[1];
     if (preg_match('/^(\d{2})-(\d{2})$/', (string)$regla, $m)) return (int)$m[2] . ' de ' . ($meses[(int)$m[1]] ?? '?');
     if (preg_match('/^([1-5])-([0-6])-(\d{2})$/', (string)$regla, $m)) return $orden[(int)$m[1]] . ' ' . $dias[(int)$m[2]] . ' de ' . ($meses[(int)$m[3]] ?? '?');
     return '';

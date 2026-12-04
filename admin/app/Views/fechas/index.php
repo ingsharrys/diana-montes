@@ -28,9 +28,16 @@ $form = $editar ?: ($nuevo ? [
     'destacada' => 0,
 ] : null);
 if ($form !== null && $borrador && (int) ($borrador['id'] ?? 0) === (int) ($form['id'] ?? 0)) {
-    $permitidos = array_flip(['titulo', 'descripcion', 'ambito', 'categoria', 'periodicidad', 'mes', 'dia', 'duracion_dias', 'fecha_inicio', 'fecha_fin', 'fuente_url', 'destacada']);
+    $permitidos = array_flip(['titulo', 'descripcion', 'ambito', 'categoria', 'periodicidad', 'mes', 'dia', 'duracion_dias', 'fecha_inicio', 'fecha_fin', 'fuente_url', 'destacada', 'wa_enviar', 'wa_plantilla_id', 'wa_genero']);
     $form = array_merge($form, array_intersect_key($borrador, $permitidos));
 }
+// Saludo por WhatsApp de cada fecha: activo, pedido pero sin salir (borrador o sin plantilla) o sin saludo
+$waOc = $wa['ocasiones'] ?? [];
+$waIcono = function (int $id) use ($waOc): string {
+    $o = $waOc[$id] ?? null;
+    if (!$o || !$o['plantilla_id']) return '';
+    return $o['activa'] ? ' <span title="Saludo por WhatsApp activo">💬</span>' : ' <span title="Saludo por WhatsApp listo; sale cuando la fecha esté publicada" style="opacity:.5">💬</span>';
+};
 $mesActual = new DateTimeImmutable(sprintf('%04d-%02d-01', $anio, $mes));
 $mesAnterior = $mesActual->modify('-1 month');
 $mesSiguiente = $mesActual->modify('+1 month');
@@ -63,6 +70,9 @@ foreach ($calendario as $dia => $items) foreach ($items as $item) $eventosDelMes
 .fec-category{font-size:11px;color:#777}
 .fec-status{white-space:nowrap}
 .fec-form-group[hidden]{display:none!important}
+.fec-wa{border:1.5px solid var(--line);border-radius:12px;padding:12px 14px}
+.fec-wa legend{font-weight:700;padding:0 6px}
+#fec-wa-campos[hidden]{display:none!important}
 .fec-month-nav{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
 .fec-month-title{font-weight:700;min-width:170px;text-align:center}
 .fec-filter-row{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
@@ -124,7 +134,7 @@ foreach ($calendario as $dia => $items) foreach ($items as $item) $eventosDelMes
             <a class="fec-day-link <?= $item['estado'] !== 'publicado' ? 'is-draft' : '' ?>"
                href="<?= e($enlace(['editar' => (int) $item['id']])) ?>#formulario"
                title="<?= e(FechaEspecial::AMBITOS[$item['ambito']] . ' · ' . FechaEspecial::ESTADOS[$item['estado']]) ?>">
-              <?= $item['destacada'] ? '★ ' : '' ?><?= e($item['titulo']) ?>
+              <?= $item['destacada'] ? '★ ' : '' ?><?= e($item['titulo']) ?><?= $item['es_inicio'] ? $waIcono((int) $item['id']) : '' ?>
               <?php if ($item['estado'] !== 'publicado'): ?><span class="fec-day-note">Borrador</span><?php endif; ?>
             </a>
           <?php endforeach; ?>
@@ -204,6 +214,35 @@ foreach ($calendario as $dia => $items) foreach ($items as $item) $eventosDelMes
         <input name="fuente_url" type="url" maxlength="700" placeholder="https://sitio-oficial.gov.co/..." value="<?= e($form['fuente_url'] ?? '') ?>">
       </label>
       <label class="full small"><input type="checkbox" name="destacada" value="1" <?= !empty($form['destacada']) ? 'checked' : '' ?>> Destacar esta fecha en el calendario</label>
+      <?php if ($wa):
+        $oc = $waOc[(int) ($form['id'] ?? 0)] ?? null;
+        $waEnviar = array_key_exists('wa_enviar', $form) ? ($form['wa_enviar'] ?? '') === '1' : (bool) ($oc['plantilla_id'] ?? false);
+        $waPlantilla = (int) ($form['wa_plantilla_id'] ?? ($oc['plantilla_id'] ?? 0));
+        $waGenero = (string) ($form['wa_genero'] ?? ($oc['genero'] ?? ''));
+        $aud = $wa['audiencias']; ?>
+      <fieldset class="full fec-wa">
+        <legend>💬 Saludo por WhatsApp</legend>
+        <input type="hidden" name="wa_form" value="1">
+        <label class="small"><input type="checkbox" name="wa_enviar" value="1" id="fec-wa-enviar" <?= $waEnviar ? 'checked' : '' ?>>
+          Enviar un saludo por WhatsApp ese día a los registros de la red</label>
+        <div class="form-grid" id="fec-wa-campos" style="margin-top:10px" <?= $waEnviar ? '' : 'hidden' ?>>
+          <label class="field"><span>Plantilla</span>
+            <select name="wa_plantilla_id"><option value="0">Elige una plantilla aprobada…</option>
+              <?php foreach ($wa['plantillas'] as $p): ?><option value="<?= (int) $p['id'] ?>" <?= $waPlantilla === (int) $p['id'] ? 'selected' : '' ?>><?= e($p['nombre']) ?></option><?php endforeach; ?>
+            </select></label>
+          <label class="field"><span>A quién</span>
+            <select name="wa_genero">
+              <?php foreach (WA_FECHA_PUBLICOS as $k => $t): if ($k !== '' && !isset($aud[$k])) continue; ?>
+                <option value="<?= e($k) ?>" <?= $waGenero === $k ? 'selected' : '' ?>><?= e($t) ?> (<?= num((int) ($aud[$k] ?? 0)) ?>)</option>
+              <?php endforeach; ?>
+            </select></label>
+          <p class="full fec-form-help">Sale el <b>primer día</b> de la fecha, desde las 9 a. m., y <b>solo si la fecha está Publicada</b>. Solo lo reciben quienes aceptaron el tratamiento de datos y no se han dado de baja; el número entre paréntesis es cuántos son hoy.
+            Por ejemplo, el Día del Hombre: “Solo hombres”. <?php if (!$wa['plantillas']): ?><b style="color:var(--bad)">No hay plantillas aprobadas: créalas en WhatsApp › Plantillas (por ejemplo saludo_fecha_especial).</b><?php endif; ?>
+            El seguimiento de lo enviado está en <a href="<?= e(url('whatsapp/seguimiento')) ?>">WhatsApp › Seguimiento</a>.</p>
+          <?php if ($oc && $oc['plantilla_id'] && !$oc['activa']): ?><p class="full small" style="color:var(--warn)">⏸ El saludo está configurado pero no saldrá mientras la fecha siga en borrador.</p><?php endif; ?>
+        </div>
+      </fieldset>
+      <?php endif; ?>
       <div class="full form-actions">
         <button class="btn btn-primary" type="submit"><?= $esNueva ? 'Guardar borrador' : 'Guardar cambios' ?></button>
         <a class="btn btn-ghost" href="<?= e($enlace()) ?>">Cancelar</a>
@@ -233,7 +272,7 @@ foreach ($calendario as $dia => $items) foreach ($items as $item) $eventosDelMes
               ? ' - ' . date('d/m/Y', strtotime((string) $f['fecha_fin'])) : ''); ?>
         <tr>
           <td style="max-width:380px">
-            <strong><?= e($f['titulo']) ?></strong><?= !empty($f['destacada']) ? ' ★' : '' ?>
+            <strong><?= e($f['titulo']) ?></strong><?= !empty($f['destacada']) ? ' ★' : '' ?><?= $waIcono((int) $f['id']) ?>
             <div class="muted small"><?= e($cuando) ?> · #<?= (int) $f['id'] ?></div>
             <?php if (!empty($f['descripcion'])): ?><p class="small" style="margin:5px 0;white-space:pre-line;overflow-wrap:anywhere"><?= e(mb_strimwidth((string) $f['descripcion'], 0, 180, '…', 'UTF-8')) ?></p><?php endif; ?>
           </td>
@@ -289,4 +328,9 @@ foreach ($calendario as $dia => $items) foreach ($items as $item) $eventosDelMes
     selector.addEventListener('change', actualizarCampos);
     actualizarCampos();
 })();
+  // Saludo por WhatsApp: mostrar plantilla y público solo si se marca enviar
+  (function () {
+    var c = document.getElementById('fec-wa-enviar'), campos = document.getElementById('fec-wa-campos');
+    if (c && campos) c.addEventListener('change', function () { campos.hidden = !c.checked; });
+  })();
 </script>

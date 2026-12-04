@@ -17,6 +17,7 @@ if (PHP_SAPI !== 'cli') { http_response_code(403); exit; }
 require_once __DIR__ . '/../bootstrap.php';
 date_default_timezone_set((string)wa_cfg('WA_ZONA_HORARIA', 'America/Bogota'));
 
+$t0     = microtime(true);
 $db     = Core\Database::conexion();
 $ahora  = new DateTimeImmutable('now');
 $hora   = (int)$ahora->format('G');
@@ -44,5 +45,8 @@ if ($forzar || ($hora >= 7 && $hora < (int)wa_cfg('WA_HORA_FIN', 21))) {
 } else {
     $salida['envio'] = 'fuera del horario de envío';
 }
+
+// Queda en Admin › WhatsApp › Seguimiento (las vueltas que hicieron algo y una por hora)
+try { wa_cron_registrar($db, $salida, (int)round((microtime(true) - $t0) * 1000)); } catch (Throwable $e) { /* el registro nunca frena el envío */ }
 
 echo $ahora->format('Y-m-d H:i') . ' ' . json_encode($salida, JSON_UNESCAPED_UNICODE) . PHP_EOL;

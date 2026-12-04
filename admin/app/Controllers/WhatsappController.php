@@ -93,6 +93,16 @@ class WhatsappController extends Controller
         $wa = $this->accion('whatsapp/ocasiones');
         $plantillaId = (int)($_POST['plantilla_id'] ?? 0) ?: null;
         $activa = !empty($_POST['activa']);
+        // El saludo de una fecha especial se maneja en Fechas (ahí se respeta si está publicada)
+        if (wa_fechas_listo($db = Database::conexion())) {
+            $st = $db->prepare('SELECT fecha_especial_id FROM wa_ocasiones WHERE id = :id');
+            $st->execute(['id' => (int)$id]);
+            if ($fid = $st->fetchColumn()) {
+                Session::flash('error', 'Este saludo pertenece a una fecha especial: se configura en Fechas.');
+                header('Location: ' . url_con('fechas', ['editar' => (int)$fid]) . '#formulario');
+                exit;
+            }
+        }
 
         if ($activa) {
             $p = $plantillaId ? $wa->plantilla($plantillaId) : null;
@@ -108,6 +118,7 @@ class WhatsappController extends Controller
         $wa->guardarOcasion((int)$id, $plantillaId, $activa);
         Auditoria::registrar('wa_ocasion_actualizada', "Ocasión #$id " . ($activa ? 'activada' : 'pausada'));
         Session::flash('ok', $activa ? 'Ocasión activada: sus mensajes saldrán automáticamente.' : 'Ocasión guardada (pausada).');
+        if ($activa && ($aviso = wa_ocasion_aviso_choque($db, (int)$id))) Session::flash('error', $aviso);
         $this->redirigir('whatsapp/ocasiones');
     }
 
@@ -312,9 +323,66 @@ class WhatsappController extends Controller
         $this->redirigir('whatsapp/plantillas');
     }
 
-    /* ================= Envíos masivos ================= */
+    /* ======================= Seguimiento de saludos automáticos ======================= */
 
-    /** Lista de envíos masivos con su avance. */
+    /** Filtros del seguimiento (rango por defecto: últimos 30 días). */
+    private function filtrosSeguimiento(): array
+    {
+        $fecha = fn($v, $def) => is_string($v) && preg_match('/^\d{4}-\d{2}-\d{2}$/', $v) && strtotime($v) ? $v : $def;
+        $f = [
+            'desde'   => $fecha($_GET['desde'] ?? null, date('Y-m-d', strtotime('-30 days'))),
+            'hasta'   => $fecha($_GET['hasta'] ?? null, date('Y-m-d')),
+            'tipo'    => (string)($_GET['tipo'] ?? ''),
+            'ocasion' => (int)($_GET['ocasion'] ?? 0),
+            'estado'  => (string)($_GET['estado'] ?? ''),
+            'q'       => trim(mb_substr((string)($_GET['q'] ?? ''), 0, 60)),
+        ];
+        if ($f['desde'] > $f['hasta']) [$f['desde'], $f['hasta']] = [$f['hasta'], $f['desde']];
+        return $f;
+    }
+
+    /** Seguimiento de los saludos automáticos: lo que viene, lo que salió persona por persona y el proceso automático. */
+    public function seguimiento(): void
+    {
+        Auth::requerirRol('direccion', 'coordinador');
+        $db = Database::conexion();
+        $datos = $this->comun('seguimiento', 'WhatsApp · Seguimiento de saludos');
+        if ($datos['disponible']) {
+            $f = $this->filtrosSeguimiento();
+            $datos += [
+                'f'         => $f,
+                'proximos'  => wa_seguimiento_proximos($db, 14),
+                'historial' => wa_seguimiento_historial($db, $f, 200),
+                'porDia'    => wa_seguimiento_por_dia($db, $f),
+                'cron'      => wa_seguimiento_cron($db),
+                'ocasiones' => $db->query("SELECT id, nombre, tipo FROM wa_ocasiones WHERE clave NOT LIKE '" . WA_CAMPANA_PREFIJO . "%' ORDER BY FIELD(tipo, 'cumpleanos', 'profesion', 'fecha', 'evento'), nombre")->fetchAll(\PDO::FETCH_ASSOC),
+            ];
+        }
+        $this->vista('whatsapp/seguimiento', $datos);
+    }
+
+    /** Descarga en CSV (para Excel) de los saludos con los filtros actuales. Solo la dirección. */
+    public function seguimientocsv(): void
+    {
+        Auth::requerirRol('direccion');
+        $db = Database::conexion();
+        if (!wa_disponible($db)) $this->redirigir('whatsapp/seguimiento');
+        $f = $this->filtrosSeguimiento();
+        $h = wa_seguimiento_historial($db, $f, 0);
+        Auditoria::registrar('wa_seguimiento_csv', $h['total'] . " mensajes ({$f['desde']} a {$f['hasta']})");
+        header('Content-Type: text/csv; charset=utf-8');
+        header('Content-Disposition: attachment; filename="saludos_whatsapp_' . $f['desde'] . '_a_' . $f['hasta'] . '.csv"');
+        $out = fopen('php://output', 'w');
+        fwrite($out, "\xEF\xBB\xBF");   // para que Excel lea las tildes
+        fputcsv($out, ['Ocasión', 'Nombre', 'Documento', 'Celular', 'Encolado', 'Enviado', 'Entregado', 'Leído', 'Estado', 'Error'], ';', '"', '');
+        foreach ($h['filas'] as $m) {
+            fputcsv($out, [$m['ocasion'], $m['nombre'], $m['documento'], $m['telefono'] ?: $m['tel_registro'], $m['creado_at'], $m['enviado_at'],
+                           $m['entregado_at'], $m['leido_at'], $m['estado'], trim(($m['error_codigo'] ? '(' . $m['error_codigo'] . ') ' : '') . (string)$m['error_detalle'])], ';', '"', '');
+        }
+        fclose($out);
+        exit;
+    }
+
     /* ======================= Contactos por invitar (bases de Excel) ======================= */
 
     /** Contactos de bases externas: importar, invitar por tandas y ver quién se unió. */
@@ -439,6 +507,9 @@ class WhatsappController extends Controller
         $this->redirigir('whatsapp/contactos');
     }
 
+    /* ================= Envíos masivos ================= */
+
+    /** Lista de envíos masivos con su avance. */
     public function campanas(): void
     {
         Auth::requerirRol('direccion', 'coordinador');

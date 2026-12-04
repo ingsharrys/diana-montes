@@ -3,6 +3,7 @@ namespace Controllers;
 
 use Core\Auth;
 use Core\Controller;
+use Core\Database;
 use Core\Session;
 use DomainException;
 use Models\Auditoria;
@@ -43,6 +44,12 @@ class FechasController extends Controller
             'editar' => $editarId ? $m->obtener($editarId) : null,
             'nuevo' => ($_GET['nuevo'] ?? '') === '1',
             'borrador' => Session::get('fecha_borrador') ?: [],
+            // Saludo por WhatsApp de cada fecha (si el módulo de WhatsApp está activo)
+            'wa' => wa_fechas_listo($db = Database::conexion()) ? [
+                'plantillas' => wa_fechas_plantillas($db),
+                'ocasiones'  => wa_fechas_ocasiones($db),
+                'audiencias' => wa_fechas_audiencias($db),
+            ] : null,
         ]);
         Session::set('fecha_borrador', null);
     }
@@ -55,14 +62,19 @@ class FechasController extends Controller
         try {
             $datos = $this->datos();
             $m = new FechaEspecial();
+            $wa = $this->saludoWhatsapp();
             if ($id === 0) {
                 $id = $m->crear($datos);
                 Auditoria::registrar('fecha_creada', 'Fecha especial #' . $id);
-                Session::flash('ok', 'Fecha especial #' . $id . ' guardada como borrador.');
+                Session::flash('ok', 'Fecha especial #' . $id . ' guardada como borrador.' . ($wa['enviar'] ? ' El saludo por WhatsApp se enviará cuando la publiques.' : ''));
             } else {
                 $m->actualizar($id, $datos);
                 Auditoria::registrar('fecha_editada', 'Fecha especial #' . $id);
                 Session::flash('ok', 'Fecha especial #' . $id . ' actualizada.');
+            }
+            if ($wa['disponible']) {
+                wa_fecha_sincronizar(Database::conexion(), $m->obtener($id), $wa);
+                $this->avisarChoque($id);
             }
             $this->redirigir('fechas');
         } catch (DomainException $e) {
@@ -81,7 +93,13 @@ class FechasController extends Controller
         $id = max(0, (int) ($_POST['id'] ?? 0));
         $nuevoEstado = $this->valor('estado');
         try {
-            (new FechaEspecial())->cambiarEstado($id, $nuevoEstado);
+            $m = new FechaEspecial();
+            $m->cambiarEstado($id, $nuevoEstado);
+            // El saludo por WhatsApp solo sale si la fecha está publicada
+            if (($f = $m->obtener($id)) && wa_fechas_listo($db = Database::conexion())) {
+                wa_fecha_sincronizar($db, $f);
+                $this->avisarChoque($id);
+            }
             // Solo ASCII en auditoría: evita fallos de collations latin1 previas.
             Auditoria::registrar('fecha_estado', 'Fecha especial #' . $id . ' -> ' . $nuevoEstado);
             Session::flash('ok', 'Fecha especial #' . $id . ': ' . (FechaEspecial::ESTADOS[$nuevoEstado] ?? $nuevoEstado) . '.');
@@ -97,12 +115,39 @@ class FechasController extends Controller
         $this->post();
         $id = max(0, (int) ($_POST['id'] ?? 0));
         if ((new FechaEspecial())->eliminar($id)) {
+            wa_fecha_desenlazar(Database::conexion(), $id);
             Auditoria::registrar('fecha_eliminada', 'Fecha especial #' . $id);
             Session::flash('ok', 'Fecha especial #' . $id . ' eliminada.');
         } else {
             Session::flash('error', 'La fecha especial ya no existe.');
         }
         $this->volver();
+    }
+
+    /**
+     * Lo que pidió el formulario sobre el saludo por WhatsApp. Si pide enviar sin una
+     * plantilla válida, avisa y no guarda nada (para no dejar una fecha "sin saludo" sin saberlo).
+     */
+    private function saludoWhatsapp(): array
+    {
+        $db = Database::conexion();
+        $disponible = wa_fechas_listo($db) && isset($_POST['wa_form']);
+        $enviar = $disponible && ($_POST['wa_enviar'] ?? '') === '1';
+        $plantilla = (int)($_POST['wa_plantilla_id'] ?? 0);
+        if ($enviar && !in_array($plantilla, array_map(fn($p) => (int)$p['id'], wa_fechas_plantillas($db)), true)) {
+            throw new DomainException('Para enviar el saludo por WhatsApp elige una plantilla aprobada.');
+        }
+        return ['disponible' => $disponible, 'enviar' => $enviar, 'plantilla_id' => $enviar ? $plantilla : null,
+                'genero' => in_array($_POST['wa_genero'] ?? '', ['mujer', 'hombre'], true) ? $_POST['wa_genero'] : null];
+    }
+
+    /** Avisa si el saludo de la fecha cae el mismo día y al mismo público que otro saludo activo. */
+    private function avisarChoque(int $fechaId): void
+    {
+        $db = Database::conexion();
+        $st = $db->prepare('SELECT id FROM wa_ocasiones WHERE fecha_especial_id = :f');
+        $st->execute(['f' => $fechaId]);
+        if (($oc = (int)$st->fetchColumn()) && ($aviso = wa_ocasion_aviso_choque($db, $oc))) Session::flash('error', $aviso);
     }
 
     private function post(): void
