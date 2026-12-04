@@ -443,6 +443,41 @@ function esquema_pasos(): array
               KEY idx_contacto_lista (lista)
             ) DEFAULT CHARSET=utf8mb4", 'contactos por invitar (bases de Excel que aún no son parte de la red)'],
 
+        // ---------- Fechas especiales (calendario) y su saludo por WhatsApp ----------
+        // La tabla ya existe donde se instaló con el SQL del módulo; aquí se crea igual para instalaciones nuevas.
+        ['fechas_especiales', null, "CREATE TABLE IF NOT EXISTS fechas_especiales (
+              id INT AUTO_INCREMENT PRIMARY KEY,
+              titulo VARCHAR(180) NOT NULL,
+              descripcion TEXT NULL,
+              ambito VARCHAR(20) NOT NULL,
+              categoria VARCHAR(30) NOT NULL,
+              periodicidad VARCHAR(20) NOT NULL DEFAULT 'anual',
+              mes TINYINT UNSIGNED NULL,
+              dia TINYINT UNSIGNED NULL,
+              duracion_dias TINYINT UNSIGNED NOT NULL DEFAULT 1,
+              fecha_inicio DATE NULL,
+              fecha_fin DATE NULL,
+              fuente_url VARCHAR(700) NULL,
+              destacada TINYINT(1) NOT NULL DEFAULT 0,
+              estado VARCHAR(20) NOT NULL DEFAULT 'borrador',
+              created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+              updated_at DATETIME NULL ON UPDATE CURRENT_TIMESTAMP,
+              KEY idx_fecha_estado (estado),
+              KEY idx_fecha_mes (mes, dia)
+            ) DEFAULT CHARSET=utf8mb4", 'calendario de fechas especiales'],
+        ['wa_ocasiones', 'fecha_especial_id', 'ALTER TABLE wa_ocasiones ADD COLUMN fecha_especial_id INT NULL, ADD UNIQUE KEY uq_wa_ocasion_fecha (fecha_especial_id)', 'saludo por WhatsApp de cada fecha especial'],
+        // ---------- Registro del proceso automático de WhatsApp (seguimiento) ----------
+        ['wa_cron_log', null, "CREATE TABLE IF NOT EXISTS wa_cron_log (
+              id INT AUTO_INCREMENT PRIMARY KEY,
+              inicio DATETIME NOT NULL,
+              encolados INT UNSIGNED NOT NULL DEFAULT 0,
+              enviados INT UNSIGNED NOT NULL DEFAULT 0,
+              errores INT UNSIGNED NOT NULL DEFAULT 0,
+              detalle TEXT NULL,
+              duracion_ms INT UNSIGNED NOT NULL DEFAULT 0,
+              KEY idx_cron_inicio (inicio)
+            ) DEFAULT CHARSET=utf8mb4", 'registro del proceso automático de WhatsApp'],
+
         // ---------- Historias ciudadanas: relatos de la gente, con autorización de datos y de publicación ----------
         ['historias_ciudadanas', null, "CREATE TABLE IF NOT EXISTS historias_ciudadanas (
               id INT AUTO_INCREMENT PRIMARY KEY,

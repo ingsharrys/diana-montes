@@ -14,11 +14,14 @@
   <div class="tbl-wrap">
   <table class="cola">
     <tr><th>Ocasión</th><th>Cuándo</th><th style="text-align:right">Le llegaría a</th><th>Plantilla</th><th>Activa</th><?php if ($esDireccion): ?><th></th><?php endif; ?></tr>
-    <?php foreach ($ocasiones as $o): $fid = 'fo' . (int)$o['id']; ?>
+    <?php foreach ($ocasiones as $o): $fid = 'fo' . (int)$o['id'];
+      $deFecha = !empty($o['fecha_especial_id']);   // saludo de una fecha especial: se configura en Fechas
+      $editable = $esDireccion && !$deFecha; ?>
     <tr>
       <td><b><?= e($o['nombre']) ?></b><br><span class="tag <?= $o['tipo'] === 'evento' ? 'tag-blue' : 'tag-grey' ?> small"><?= $tipos[$o['tipo']] ?></span>
         <?php if ($o['genero']): ?><span class="tag tag-gold small">solo <?= $o['genero'] === 'mujer' ? 'mujeres' : 'hombres' ?></span><?php endif; ?>
-        <?php if ($esDireccion): ?><form id="<?= $fid ?>" method="post" action="<?= url('whatsapp/guardarocasion/' . (int)$o['id']) ?>"><?= \Core\Csrf::campo() ?></form><?php endif; ?></td>
+        <?php if ($deFecha): ?><span class="tag tag-blue small">Fecha especial</span><?php endif; ?>
+        <?php if ($editable): ?><form id="<?= $fid ?>" method="post" action="<?= url('whatsapp/guardarocasion/' . (int)$o['id']) ?>"><?= \Core\Csrf::campo() ?></form><?php endif; ?></td>
       <td class="small">
         <?php if ($o['tipo'] === 'cumpleanos'): ?>El día de su cumpleaños
         <?php elseif ($o['tipo'] === 'profesion'): ?>El día de su profesión (<a href="<?= url('catalogos') ?>">fechas en Catálogos</a>)
@@ -29,7 +32,10 @@
       </td>
       <td style="text-align:right"><?= $o['audiencia'] !== null ? num($o['audiencia']) : '—' ?></td>
       <td>
-        <?php if ($esDireccion): ?>
+        <?php if ($deFecha): ?>
+          <?= $o['plantilla'] ? e($o['plantilla']) : '<span class="muted">—</span>' ?>
+          <br><a class="small" href="<?= e(url_con('fechas', ['editar' => (int)$o['fecha_especial_id']])) ?>#formulario">Configurar en Fechas</a>
+        <?php elseif ($esDireccion): ?>
         <select name="plantilla_id" form="<?= $fid ?>" aria-label="Plantilla de <?= e($o['nombre']) ?>">
           <option value="">Sin plantilla</option>
           <?php foreach ($listas as $p): ?>
@@ -40,10 +46,10 @@
         <?php else: ?><?= $o['plantilla'] ? e($o['plantilla']) : '<span class="muted">—</span>' ?><?php endif; ?>
       </td>
       <td style="text-align:center">
-        <?php if ($esDireccion): ?><input type="checkbox" class="chk-verif" name="activa" value="1" form="<?= $fid ?>" <?= $o['activa'] ? 'checked' : '' ?> aria-label="Activa">
+        <?php if ($editable): ?><input type="checkbox" class="chk-verif" name="activa" value="1" form="<?= $fid ?>" <?= $o['activa'] ? 'checked' : '' ?> aria-label="Activa">
         <?php else: ?><?= $o['activa'] ? '<span class="tag tag-green">Activa</span>' : '<span class="tag tag-grey">Pausada</span>' ?><?php endif; ?>
       </td>
-      <?php if ($esDireccion): ?><td><button class="btn btn-primary btn-mini" type="submit" form="<?= $fid ?>">Guardar</button></td><?php endif; ?>
+      <?php if ($esDireccion): ?><td><?php if ($editable): ?><button class="btn btn-primary btn-mini" type="submit" form="<?= $fid ?>">Guardar</button><?php endif; ?></td><?php endif; ?>
     </tr>
     <?php endforeach; ?>
   </table>
