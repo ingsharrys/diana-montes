@@ -177,5 +177,5 @@ $cab = "From: Campaña Diana Montes <" . NOTIF_FROM . ">\r\n"
      . "Content-Type: text/plain; charset=UTF-8\r\n";
 @mail(NOTIF_EMAIL, '=?UTF-8?B?' . base64_encode($asunto) . '?=', $cuerpo, $cab);
 
-salir(true, '¡Bienvenida/o a la red! En los próximos días recibirás el saludo de Diana por WhatsApp.',
+salir(true, '¡Gracias por registrarte! En los próximos días recibirás el saludo de Diana por WhatsApp.',
       200, $promotor ? ['promotor' => $promotor] : []);

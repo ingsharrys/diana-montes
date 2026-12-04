@@ -506,7 +506,7 @@ async function conversar() {
     await bot('¡Hola! 💜');
     await bot('Este enlace ya no está activo o no es válido 😕');
     await bot('Responde *Sí* a mi mensaje en WhatsApp y te envío uno nuevo. Y si aún no haces parte de la red, puedes sumarte aquí:');
-    enlace('💜 Quiero sumarme', '/#sumate');
+    enlace('💜 Quiero registrarme', '/#sumate');
     document.getElementById('pie').classList.add('oculto');
     return;
   }

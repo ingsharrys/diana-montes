@@ -131,7 +131,7 @@ include 'include/navbar.php';
       <div class="container">
         <header class="section-head">
           <p class="eyebrow">Conoce a Diana</p>
-          <h2 id="conozca-title" class="section-title">Lo que soy está en lo que hago</h2>
+          <h2 id="conozca-title" class="section-title">Lo que hago refleja lo que soy</h2>
           <p class="section-lead light">Mi historia está hecha de familia, campo, estudio y experiencias que han marcado mi manera de pensar y actuar. Te invito a conocer cuatro capítulos de mi vida.</p>
         </header>
 
@@ -705,7 +705,7 @@ include 'include/navbar.php';
     <section class="section section-tint" id="sumate" aria-labelledby="sumate-title">
       <div class="container join-grid">
         <div class="join-intro">
-          <p class="pill">¡Súmate!</p>
+          <p class="pill">¡Mantengamos el contacto!</p>
           <h2 id="sumate-title" class="section-title join-title">Mantengamos el contacto</h2>
 
           <ol class="steps">
@@ -732,10 +732,10 @@ include 'include/navbar.php';
             </li>
           </ol>
 
-          <aside class="join-info" aria-label="Cómo funciona el panel de simpatizantes">
+          <aside class="join-info" aria-label="¿Cómo funciona el registro?">
             <p>
               <svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><path fill="currentColor" d="M12 21s-7.5-4.6-9.4-9.2C1.3 8.6 3.4 5 6.9 5c2 0 3.6 1.1 5.1 2.9C13.5 6.1 15.1 5 17.1 5c3.5 0 5.6 3.6 4.3 6.8C19.5 16.4 12 21 12 21z"/></svg>
-              <strong class="accent-text">Información sobre el panel de simpatizantes</strong>
+              <strong class="accent-text">Información sobre el registro</strong>
               Al registrarte tendrás acceso a un panel personal. Si alguien te compartió su enlace de invitación, tu registro quedará asociado a esa referencia. También podrás registrarte directamente y compartir tu propio enlace con otras personas.
             </p>
           </aside>
@@ -743,7 +743,7 @@ include 'include/navbar.php';
 
         <form class="join-card" id="join-form" novalidate aria-labelledby="join-form-title" action="./api/registrar_simpatizante.php" method="POST">
           <header class="join-card-head">
-            <h3 id="join-form-title">Registro de simpatizantes</h3>
+            <h3 id="join-form-title">Formulario de registro de campaña</h3>
             <?php if ($refLider): ?>
                 <div class="join-info">
                     <span>
