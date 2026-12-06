@@ -42,6 +42,9 @@ const CONV_BOTON_CONOCERTE = 'Quiero conocerte';   // máximo 20 caracteres
 
 const CONV_TEXTO_NO = "Gracias por responderme, de verdad 💜 Respeto mucho tu tiempo. Aquí estaré si algún día quieres conversar. Un abrazo, Diana.";
 
+// Los textos de arriba son los originales: la dirección puede cambiarlos (y los del chat) en Admin › WhatsApp › Textos del chat
+require_once __DIR__ . '/conversemos_textos.php';
+
 /** Respuestas escritas a mano que cuentan como Sí o No (ya normalizadas, sin tildes). */
 const CONV_SI = ['si', 'sii', 'siii', 'si claro', 'claro', 'claro que si', 'dale', 'de una', 'ok', 'listo', 'con gusto', 'si senora', 'si senor', 'si quiero', 'por supuesto'];
 const CONV_NO = ['no', 'no gracias', 'ahora no', 'en otro momento', 'no por ahora'];
@@ -126,14 +129,14 @@ function conv_responder_sin_registro(PDO $db, string $telefono, string $respuest
         $db->prepare('UPDATE wa_contactos SET respuesta = :r, respondio_at = NOW() WHERE telefono = :t')->execute(['r' => $respuesta, 't' => $telefono]);
     }
     if (!wa_configurado()) return 'error';
-    if ($respuesta === 'no') return wa_enviar_texto($telefono, CONV_TEXTO_NO)['ok'] ? 'gracias' : 'error';
+    if ($respuesta === 'no') return wa_enviar_texto($telefono, conv_texto($db, 'wa_no'))['ok'] ? 'gracias' : 'error';
     // Enlace personal al chat de registro: su celular ya queda asociado (no se le pregunta)
     $url = conv_invitacion_listo($db) ? wa_sitio() . '/conversemos/?r=' . conv_invitacion($db, $telefono) : wa_sitio() . '/#sumate';
     $res = wa_enviar_mensaje($telefono, ['type' => 'interactive', 'interactive' => [
         'type'   => 'cta_url',
-        'body'   => ['text' => CONV_TEXTO_CONOCERTE],
+        'body'   => ['text' => conv_texto($db, 'wa_conocerte')],
         'footer' => ['text' => 'Diana Montes'],
-        'action' => ['name' => 'cta_url', 'parameters' => ['display_text' => CONV_BOTON_CONOCERTE, 'url' => $url]],
+        'action' => ['name' => 'cta_url', 'parameters' => ['display_text' => conv_texto($db, 'wa_conocerte_boton'), 'url' => $url]],
     ]]);
     if (!$res['ok']) error_log('[conversemos] No se pudo responder a ' . substr($telefono, 0, 3) . '···: ' . $res['codigo'] . ' ' . $res['detalle']);
     return $res['ok'] ? 'registro' : 'error';
@@ -174,7 +177,7 @@ function conv_responder(PDO $db, int $simpId, string $telefono, string $respuest
 
     if ($respuesta === 'no') {
         if ($antes && $antes['respuesta'] === 'no') return 'repetido';   // ya se le agradeció
-        if (wa_configurado()) wa_enviar_texto($telefono, CONV_TEXTO_NO);
+        if (wa_configurado()) wa_enviar_texto($telefono, conv_texto($db, 'wa_no'));
         return 'gracias';
     }
 
@@ -188,31 +191,42 @@ function conv_responder(PDO $db, int $simpId, string $telefono, string $respuest
     return $res['ok'] ? 'enlace' : 'error';
 }
 
+/**
+ * Plantilla de "datos" aprobada en Meta con su botón de enlace dinámico, o null si no hay.
+ * Si existe, es la que se envía (su texto se cambia en Meta, no en Textos del chat).
+ */
+function conv_plantilla_datos(PDO $db): ?array
+{
+    $st = $db->prepare("SELECT nombre, idioma, cuerpo, extras FROM wa_plantillas WHERE nombre = :n AND estado_meta = 'APPROVED' LIMIT 1");
+    $st->execute(['n' => CONV_PLANTILLA_DATOS]);
+    if (!($tpl = $st->fetch(PDO::FETCH_ASSOC))) return null;
+    foreach (json_decode((string)($tpl['extras'] ?? ''), true)['botones'] ?? [] as $i => $b) {
+        if (($b['tipo'] ?? '') === 'URL' && str_ends_with((string)($b['valor'] ?? ''), '{{1}}')) {
+            return ['nombre' => (string)$tpl['nombre'], 'idioma' => (string)($tpl['idioma'] ?: 'es'), 'cuerpo' => (string)$tpl['cuerpo'],
+                    'boton' => (string)($b['texto'] ?? ''), 'indice' => $i];
+        }
+    }
+    return null;
+}
+
 /** Envía el texto de "datos" con el botón al enlace personal: plantilla aprobada o, si no hay, mensaje normal. */
 function conv_enviar_enlace(PDO $db, string $telefono, string $token): array
 {
     $url = wa_sitio() . '/conversemos/?t=' . $token;
-    $st = $db->prepare("SELECT nombre, idioma, extras FROM wa_plantillas WHERE nombre = :n AND estado_meta = 'APPROVED' LIMIT 1");
-    $st->execute(['n' => CONV_PLANTILLA_DATOS]);
-    if ($tpl = $st->fetch(PDO::FETCH_ASSOC)) {
-        $botones = json_decode((string)($tpl['extras'] ?? ''), true)['botones'] ?? [];
-        foreach ($botones as $i => $b) {
-            if (($b['tipo'] ?? '') === 'URL' && str_ends_with((string)($b['valor'] ?? ''), '{{1}}')) {
-                $res = wa_enviar_mensaje($telefono, ['type' => 'template', 'template' => [
-                    'name' => $tpl['nombre'], 'language' => ['code' => $tpl['idioma'] ?: 'es'],
-                    'components' => [['type' => 'button', 'sub_type' => 'url', 'index' => (string)$i,
-                                      'parameters' => [['type' => 'text', 'text' => $token]]]],
-                ]]);
-                if ($res['ok'] || $res['credenciales']) return $res;
-                break;   // la plantilla falló: se intenta como mensaje normal
-            }
-        }
+    if ($tpl = conv_plantilla_datos($db)) {
+        $res = wa_enviar_mensaje($telefono, ['type' => 'template', 'template' => [
+            'name' => $tpl['nombre'], 'language' => ['code' => $tpl['idioma']],
+            'components' => [['type' => 'button', 'sub_type' => 'url', 'index' => (string)$tpl['indice'],
+                              'parameters' => [['type' => 'text', 'text' => $token]]]],
+        ]]);
+        if ($res['ok'] || $res['credenciales']) return $res;
+        // la plantilla falló: se intenta como mensaje normal
     }
     return wa_enviar_mensaje($telefono, ['type' => 'interactive', 'interactive' => [
         'type'   => 'cta_url',
-        'body'   => ['text' => CONV_TEXTO_DATOS],
+        'body'   => ['text' => conv_texto($db, 'wa_datos')],
         'footer' => ['text' => 'Diana Montes'],
-        'action' => ['name' => 'cta_url', 'parameters' => ['display_text' => CONV_BOTON, 'url' => $url]],
+        'action' => ['name' => 'cta_url', 'parameters' => ['display_text' => conv_texto($db, 'wa_datos_boton'), 'url' => $url]],
     ]]);
 }
 
@@ -404,7 +418,7 @@ function conv_registro_campo(PDO $db, string $campo, string $valor, array &$dato
             if ($e = error_documento($d)) return [false, $e];
             $st = $db->prepare('SELECT 1 FROM simpatizantes WHERE documento = :d LIMIT 1');
             $st->execute(['d' => $d]);
-            if ($st->fetchColumn()) return [false, '¡Esa cédula ya está registrada en la red! 💜 Gracias por acompañarnos. Si te registraste con otro celular, entra a tu panel en ' . wa_sitio() . '/mi', 'registrado'];
+            if ($st->fetchColumn()) return [false, conv_texto($db, 'cedula_registrada'), 'registrado'];
             $datos['documento'] = $d;
             return [true, $d];
         case 'cumple':
@@ -525,14 +539,19 @@ function conv_historial(PDO $db, string $modo, string $telefono, string $respond
     $si = conv_respuesta_escrita($db, $telefono);
     $elegido = 0;
     foreach ($botones as $i => $b) if (conv_respuesta(wa_normalizar($b)) === 'si') { $elegido = $i; break; }
+    // La respuesta con el botón que lo trajo: la plantilla aprobada (si es la que sale) o el texto de Textos del chat
+    $tplDatos = $modo === 'registro' ? null : conv_plantilla_datos($db);
+    $respuesta = $modo === 'registro'
+        ? ['texto' => conv_texto($db, 'wa_conocerte'), 'boton' => conv_texto($db, 'wa_conocerte_boton')]
+        : ['texto' => trim($tplDatos['cuerpo'] ?? '') !== '' ? $tplDatos['cuerpo'] : conv_texto($db, 'wa_datos'),
+           'boton' => trim($tplDatos['boton'] ?? '') !== '' ? $tplDatos['boton'] : conv_texto($db, 'wa_datos_boton')];
     return [
         'fecha' => date('Y-m-d', strtotime($enviado ?: $respondio)),
         'mensajes' => [
             ['lado' => 'entra', 'texto' => (string)($tpl['cuerpo'] ?? '') ?: CONV_TEXTO, 'hora' => conv_hora($enviado ?: $respondio),
              'botones' => $botones, 'elegido' => $elegido],
             ['lado' => 'sale', 'texto' => $si, 'hora' => conv_hora($respondio)],
-            ['lado' => 'entra', 'texto' => $modo === 'registro' ? CONV_TEXTO_CONOCERTE : CONV_TEXTO_DATOS, 'hora' => conv_hora($enlace),
-             'enlace' => $modo === 'registro' ? CONV_BOTON_CONOCERTE : CONV_BOTON],
+            ['lado' => 'entra', 'texto' => $respuesta['texto'], 'hora' => conv_hora($enlace), 'enlace' => $respuesta['boton']],
         ],
     ];
 }

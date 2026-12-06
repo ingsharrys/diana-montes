@@ -323,6 +323,50 @@ class WhatsappController extends Controller
         $this->redirigir('whatsapp/plantillas');
     }
 
+    /* ======================= Textos del chat tipo WhatsApp ======================= */
+
+    /** Lo que dice Diana en el chat de /conversemos/ y en las respuestas automáticas al "¿Conversamos?". */
+    public function chat(): void
+    {
+        Auth::requerirRol('direccion');
+        $db = Database::conexion();
+        $datos = $this->comun('chat', 'WhatsApp · Textos del chat');
+        if ($datos['disponible']) {
+            $datos += [
+                'listo'          => conv_textos_listo($db),
+                'textos'         => conv_textos($db),
+                'cambios'        => conv_textos_cambios($db),
+                'plantillaDatos' => conv_plantilla_datos($db),
+                'borrador'       => Session::get('chat_borrador') ?: [],   // lo que se envió si no se pudo guardar
+                'errores'        => Session::get('chat_errores') ?: [],
+            ];
+            Session::set('chat_borrador', null);
+            Session::set('chat_errores', null);
+        }
+        $this->vista('whatsapp/chat', $datos);
+    }
+
+    /** POST whatsapp/guardarchat: guarda los textos cambiados (si alguno tiene un problema, no guarda ninguno). */
+    public function guardarchat(): void
+    {
+        $this->accion('whatsapp/chat');
+        $db = Database::conexion();
+        if (!conv_textos_listo($db)) { Session::flash('error', 'Primero pulsa "Actualizar plataforma" en la Vista rápida.'); $this->redirigir('whatsapp/chat'); }
+        $enviados = is_array($_POST['textos'] ?? null) ? $_POST['textos'] : [];
+        $r = conv_textos_guardar($db, $enviados, Auth::id());
+        if ($r['errores']) {
+            Session::set('chat_borrador', array_filter($enviados, 'is_string'));
+            Session::set('chat_errores', $r['errores']);
+            $n = count($r['errores']);
+            Session::flash('error', ($n === 1 ? 'Hay un texto por revisar (marcado en rojo).' : "Hay $n textos por revisar (marcados en rojo).") . ' No se guardó ningún cambio.');
+            $this->redirigir('whatsapp/chat');
+        }
+        $n = count($r['cambiados']);
+        if ($n) Auditoria::registrar('conv_textos', "Textos del chat: $n cambiados (" . implode(', ', $r['cambiados']) . ')');
+        Session::flash('ok', $n ? ($n === 1 ? 'Se guardó 1 texto.' : "Se guardaron $n textos.") . ' Ya lo ve quien abra el chat.' : 'No había cambios por guardar.');
+        $this->redirigir('whatsapp/chat');
+    }
+
     /* ======================= Seguimiento de saludos automáticos ======================= */
 
     /** Filtros del seguimiento (rango por defecto: últimos 30 días). */
