@@ -220,32 +220,49 @@ function wa_api(string $metodo, string $ruta, ?array $cuerpo = null): array
     return [$http, json_decode((string)$resp, true) ?: []];
 }
 
+/**
+ * Lo que va en una variable cuando falta el dato (por ejemplo, alguien sin nombre): un
+ * espacio invisible, porque Meta no acepta variables vacías. La persona ve "¡Hola, !":
+ * nunca un nombre ni un dato de ejemplo. Si Meta rechazara ese carácter, se reintenta
+ * una vez con el blanco de respaldo, que WhatsApp también muestra vacío.
+ */
+const WA_VACIO          = "\u{200B}";
+const WA_VACIO_RESPALDO = "\u{2800}";
+
 /** Meta no acepta saltos de línea, tabulaciones ni más de 4 espacios seguidos en una variable. */
-function wa_limpiar_parametro(string $texto): string
+function wa_limpiar_parametro(string $texto, string $vacio = WA_VACIO): string
 {
     $texto = preg_replace('/[\r\n\t]+/', ' ', $texto);
     $texto = preg_replace('/ {4,}/', '   ', $texto);
-    return mb_substr(trim($texto), 0, 900) ?: '-';
+    $texto = mb_substr(trim($texto), 0, 900);
+    return $texto === '' ? $vacio : $texto;   // sin dato: en blanco
 }
 
 /**
  * Envía una plantilla. Devuelve ['ok', 'wamid', 'codigo', 'detalle', 'reintentar', 'credenciales'].
  */
-function wa_enviar_plantilla(string $telefono, string $plantilla, string $idioma, array $parametros): array
+function wa_enviar_plantilla(string $telefono, string $plantilla, string $idioma, array $parametros, string $vacio = WA_VACIO): array
 {
+    $textos = array_map(fn($v) => wa_limpiar_parametro((string)$v, $vacio), array_values($parametros));
     $tpl = ['name' => $plantilla, 'language' => ['code' => $idioma]];
-    if ($parametros) {
+    if ($textos) {
         $tpl['components'] = [[
             'type' => 'body',
-            'parameters' => array_map(fn($v) => ['type' => 'text', 'text' => wa_limpiar_parametro((string)$v)], $parametros),
+            'parameters' => array_map(fn($t) => ['type' => 'text', 'text' => $t], $textos),
         ]];
     }
-    return wa_resultado(wa_api('POST', wa_cfg('WA_PHONE_NUMBER_ID') . '/messages', [
+    $r = wa_resultado(wa_api('POST', wa_cfg('WA_PHONE_NUMBER_ID') . '/messages', [
         'messaging_product' => 'whatsapp',
         'to'                => '57' . $telefono,
         'type'              => 'template',
         'template'          => $tpl,
     ]));
+    // Si Meta no aceptó una variable en blanco, se intenta una vez con el blanco de respaldo
+    if (!$r['ok'] && $vacio === WA_VACIO && in_array(WA_VACIO, $textos, true)
+        && in_array($r['codigo'], ['100', '131008', '131009', '132018'], true)) {
+        return wa_enviar_plantilla($telefono, $plantilla, $idioma, $parametros, WA_VACIO_RESPALDO);
+    }
+    return $r;
 }
 
 /** Texto libre (solo se permite dentro de las 24 h siguientes a un mensaje de la persona). */
@@ -294,8 +311,9 @@ function wa_valores(PDO $db, array $m, ?string $variables): array
     $valores = [];
     foreach ($campos as $campo) {
         switch ($campo) {
-            case 'primer_nombre': $v = mb_convert_case(mb_strtolower(strtok($m['nombre'], ' ')), MB_CASE_TITLE); break;
-            case 'nombre':        $v = $m['nombre']; break;
+            // Sin nombre, la variable va en blanco (wa_limpiar_parametro): nunca uno de ejemplo
+            case 'primer_nombre': $v = mb_convert_case(mb_strtolower((string)strtok((string)$m['nombre'], ' ')), MB_CASE_TITLE); break;
+            case 'nombre':        $v = (string)$m['nombre']; break;
             case 'profesion':     $v = $m['profesion'] ?? ''; break;
             case 'zona':          $v = $m['zona'] ?? ''; break;
             case 'lider':         $v = $m['lider'] ?? ''; break;
@@ -330,6 +348,41 @@ function wa_valores(PDO $db, array $m, ?string $variables): array
         $valores[] = $v;
     }
     return $valores;
+}
+
+/** Un registro de la red por su celular, con los mismos datos que usa la cola (para las pruebas). */
+function wa_persona_por_telefono(PDO $db, string $telefono): ?array
+{
+    $st = $db->prepare('SELECT s.nombre, s.telefono, s.token_panel, s.codigo_promotor, pr.nombre AS profesion, z.nombre AS zona,
+                               u.nombre AS lider, pv.nombre AS puesto, s.mesa
+                        FROM simpatizantes s
+                        LEFT JOIN profesiones pr ON pr.id = s.profesion_id
+                        LEFT JOIN zonas z        ON z.id = s.zona_id
+                        LEFT JOIN usuarios u     ON u.id = s.lider_id
+                        LEFT JOIN puestos_votacion pv ON pv.id = s.puesto_id
+                        WHERE s.telefono = :t LIMIT 1');
+    $st->execute(['t' => $telefono]);
+    return $st->fetch(PDO::FETCH_ASSOC) ?: null;
+}
+
+/**
+ * Valores para "Enviar prueba": los datos reales de ese celular (en la red o en los
+ * contactos); el nombre que se escriba manda. Lo que depende de cada envío (texto del
+ * envío masivo, tarea, nivel) va de ejemplo. Nunca se inventa un nombre ni un dato de
+ * la persona: si no lo hay, la variable va en blanco.
+ */
+function wa_valores_prueba(PDO $db, string $telefono, string $variables, string $nombre = ''): array
+{
+    $campos = array_values(array_filter(array_map('trim', explode(',', $variables))));
+    $persona = wa_persona_por_telefono($db, $telefono);
+    $contacto = $persona ? null : wa_contacto_por_telefono($db, $telefono);
+    $m = $persona ?: ['nombre' => (string)($contacto['nombre'] ?? ''), 'zona' => (string)($contacto['zona_nombre'] ?? ''), 'profesion' => '',
+                      'lider' => '', 'token_panel' => null, 'codigo_promotor' => null, 'puesto' => null, 'mesa' => null];
+    if ($nombre !== '') $m['nombre'] = $nombre;
+    $m['clave'] = 'prueba';
+    $reales = wa_valores($db, $m, implode(',', $campos));
+    $deEjemplo = ['texto_campana', 'tarea', 'fecha_tarea', 'lugar_tarea', 'nivel_promotor'];
+    return array_map(fn($c, $v) => in_array($c, $deEjemplo, true) ? WA_EJEMPLOS[$c] : $v, $campos, $reales);
 }
 
 /**
@@ -624,7 +677,11 @@ function wa_sincronizar_plantillas(PDO $db): array
 
 /* ======================= Crear plantillas desde la plataforma ======================= */
 
-/** Valores de ejemplo de cada variable: Meta los pide para revisar la plantilla. */
+/**
+ * Valores de ejemplo de cada variable: Meta los pide para revisar la plantilla. Solo se
+ * usan para eso (y el contenido de un envío en las pruebas): nunca como nombre o dato
+ * de una persona en un mensaje.
+ */
 const WA_EJEMPLOS = [
     'primer_nombre' => 'María', 'nombre' => 'María Pérez', 'profesion' => 'Docente', 'zona' => 'Centro',
     'lider' => 'Carlos', 'enlace_panel' => 'https://dianamontes.com/mi/', 'enlace_invitacion' => 'https://dianamontes.com/',

@@ -160,6 +160,7 @@ foreach ($plantillas as $p) {
         <small class="muted"><b id="textoCuenta">0</b>/700 · WhatsApp no permite saltos de línea dentro del texto variable.</small></label>
       <span class="field-titulo" style="margin-top:12px;display:block">Así se verá (con el nombre de cada persona)</span>
       <div class="wa-chat"><div class="wa-burbuja" id="vistaPrevia"><span class="muted">Elige una plantilla para ver el mensaje.</span></div></div>
+      <p class="muted small" style="margin-top:6px">Lo resaltado se cambia por el dato de cada persona. Si a alguien le falta, esa parte llega en blanco.</p>
     </section>
 
     <section class="card" style="margin-top:16px">
@@ -192,7 +193,8 @@ foreach ($plantillas as $p) {
 (function () {
   const form = document.getElementById('formCampana');
   const info = <?= json_encode($infoPlantillas, JSON_UNESCAPED_UNICODE | JSON_HEX_TAG) ?>;
-  const ejemplos = <?= json_encode(WA_EJEMPLOS, JSON_UNESCAPED_UNICODE | JSON_HEX_TAG) ?>;
+  // Lo resaltado es el dato de cada persona: se muestra qué dato va, nunca un nombre de ejemplo
+  const datos = <?= json_encode(array_map(fn($t) => '‹' . preg_replace('/\s*\(.*$/u', '', $t) . '›', WA_VARIABLES), JSON_UNESCAPED_UNICODE | JSON_HEX_TAG) ?>;
   const tope = <?= (int)$cupo['tope'] ?>;
   const sel = document.getElementById('plantillaSel'), texto = document.getElementById('textoCampana');
   const campoTexto = document.getElementById('campoTexto'), vista = document.getElementById('vistaPrevia');
@@ -207,7 +209,7 @@ foreach ($plantillas as $p) {
     if (!p) { vista.innerHTML = '<span class="muted">Elige una plantilla para ver el mensaje.</span>'; return; }
     let cuerpo = esc(p.cuerpo).replace(/\{\{\s*(\d+)\s*\}\}/g, (m, n) => {
       const campo = p.campos[n - 1];
-      const val = campo === 'texto_campana' ? (texto.value.trim() || '[tu mensaje]') : (ejemplos[campo] || '…');
+      const val = campo === 'texto_campana' ? (texto.value.trim() || '[tu mensaje]') : (datos[campo] || '…');
       return '<mark>' + esc(val) + '</mark>';
     });
     const x = p.extras || {};

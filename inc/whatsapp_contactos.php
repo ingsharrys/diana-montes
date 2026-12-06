@@ -327,10 +327,11 @@ function wa_contactos_valores(PDO $db, array $c, string $variables): array
     $vals = [];
     foreach (array_filter(array_map('trim', explode(',', $variables))) as $campo) {
         $vals[] = match ($campo) {
-            'primer_nombre' => mb_convert_case(mb_strtolower((string)strtok($c['nombre'], ' ')), MB_CASE_TITLE),
-            'nombre'        => $c['nombre'],
+            // Sin dato, la variable va en blanco (wa_limpiar_parametro): nunca uno de ejemplo
+            'primer_nombre' => mb_convert_case(mb_strtolower((string)strtok((string)$c['nombre'], ' ')), MB_CASE_TITLE),
+            'nombre'        => (string)$c['nombre'],
             'zona'          => $c['zona_nombre'] ?: ($c['ubicacion'] ? mb_convert_case(mb_strtolower($c['ubicacion']), MB_CASE_TITLE) : 'Garzón'),
-            default         => '-',
+            default         => '',
         };
     }
     return $vals;

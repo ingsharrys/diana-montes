@@ -301,21 +301,10 @@ class WhatsappController extends Controller
         if (!preg_match('/^3\d{9}$/', $tel) || !$p) { Session::flash('error', 'Escribe un celular válido (10 dígitos) y elige la plantilla.'); $this->redirigir('whatsapp/plantillas'); }
         if (!wa_configurado()) { Session::flash('error', 'Faltan las credenciales de WhatsApp en config.php.'); $this->redirigir('whatsapp/plantillas'); }
 
-        // Nombre de la prueba: el que se escriba; si no, el de ese celular en la red o en los contactos; si no, el de ejemplo
-        $ejemplo = WA_EJEMPLOS;
-        $nombre = normalizar_nombre((string)($_POST['nombre_prueba'] ?? ''));
-        if ($nombre === '') {
-            $db = Database::conexion();
-            $st = $db->prepare('SELECT nombre FROM simpatizantes WHERE telefono = :t LIMIT 1');
-            $st->execute(['t' => $tel]);
-            $nombre = (string)($st->fetchColumn() ?: (wa_contacto_por_telefono($db, $tel)['nombre'] ?? ''));
-        }
-        if ($nombre !== '') {
-            $ejemplo['nombre'] = $nombre;
-            $ejemplo['primer_nombre'] = mb_convert_case(mb_strtolower((string)strtok($nombre, ' ')), MB_CASE_TITLE);
-        }
-        $valores = array_map(fn($c) => $ejemplo[$c] ?? '-', array_filter(explode(',', (string)$p['variables'])));
-        $r = wa_enviar_plantilla($tel, $p['nombre'], $p['idioma'], array_pad($valores, (int)$p['num_variables'], '-'));
+        // Datos reales de ese celular (en la red o en los contactos); el nombre escrito manda.
+        // Si no hay nombre, la variable va en blanco: nunca se inventa uno.
+        $valores = wa_valores_prueba(Database::conexion(), $tel, (string)$p['variables'], normalizar_nombre((string)($_POST['nombre_prueba'] ?? '')));
+        $r = wa_enviar_plantilla($tel, $p['nombre'], $p['idioma'], array_pad($valores, (int)$p['num_variables'], ''));
         Auditoria::registrar('wa_prueba', $p['nombre'] . ' a ' . enmascarar($tel) . ' · ' . ($r['ok'] ? 'ok' : $r['codigo']));
         Session::flash($r['ok'] ? 'ok' : 'error', $r['ok']
             ? 'Prueba enviada a ' . enmascarar($tel) . '. Revisa ese WhatsApp.'
