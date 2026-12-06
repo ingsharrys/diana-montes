@@ -299,7 +299,8 @@
         html += '<li class="s2-op' + (it.v === sel.value ? ' s2-elegida' : '') + '" role="option" id="' + id + '-' + i + '" data-i="' + i + '" aria-selected="' + (it.v === sel.value) + '">'
           + '<span>' + marcar(it.t, q) + '</span>' + (it.c ? '<span class="s2-clase">' + escapar(it.c) + '</span>' : '') + '</li>';
       });
-      lista.innerHTML = html || '<li class="s2-nada">No encontramos "' + escapar(busca.value.trim()) + '". Prueba con otra palabra o elige "Otra".</li>';
+      lista.innerHTML = html || '<li class="s2-nada">' + (sel.dataset.nada ? escapar(sel.dataset.nada)   // mensaje propio: <select data-nada="…">
+        : 'No encontramos "' + escapar(busca.value.trim()) + '". Prueba con otra palabra o elige "Otra".') + '</li>';
       var elegida = visibles.findIndex(function (it) { return it.v === sel.value; });
       mover(q ? 0 : Math.max(elegida, 0), !q);
     }

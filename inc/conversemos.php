@@ -444,12 +444,7 @@ function conv_registro_campo(PDO $db, string $campo, string $valor, array &$dato
 /** Líder de quien se registra por el chat: el de la red directa de Diana. */
 function conv_lider_raiz(PDO $db): ?int
 {
-    if (defined('LIDER_ID_REGISTRO')) return (int)LIDER_ID_REGISTRO;
-    $st = $db->prepare('SELECT id FROM usuarios WHERE codigo_ref = :r AND activo = 1 LIMIT 1');
-    $st->execute(['r' => defined('LIDER_RAIZ_REF') ? LIDER_RAIZ_REF : 'diana']);
-    if ($id = $st->fetchColumn()) return (int)$id;
-    $id = $db->query("SELECT id FROM usuarios WHERE rol = 'direccion' AND activo = 1 ORDER BY id LIMIT 1")->fetchColumn();
-    return $id ? (int)$id : null;
+    return promotor_lider_raiz($db);
 }
 
 /**

@@ -84,18 +84,34 @@
         </select>
       </label>
 
-      <?php if (!Auth::tieneRol('lider')): ?>
-      <label class="field <?= isset($errores['lider_id']) ? 'has-error' : '' ?>">
-        <span>Líder que vincula *</span>
-        <select name="lider_id" required data-msg="Selecciona el líder que vincula.">
+      <?php
+      // "¿Quién lo invita?": solo promotores (quienes ya invitaron gente o llegaron al nivel Promotor), por nivel
+      $nivelesInvita = [3 => '🏆 Embajadores', 2 => '🚀 Súper Promotores', 1 => '⭐ Promotores', 0 => '🤍 Ya invitaron a alguien'];
+      $porNivel = [];
+      foreach ($promotores as $pr) $porNivel[$pr['nivel']][] = $pr;
+      krsort($porNivel);
+      $invita = (string)($v['invita'] ?? '');
+      ?>
+      <label class="field <?= isset($errores['referido_por']) ? 'has-error' : '' ?>">
+        <span>¿Quién lo invita? *</span>
+        <select name="referido_por" required data-buscar="Buscar promotor por nombre o barrio…" data-nada="No hay un promotor con ese nombre o barrio."
+                data-msg="Elige el promotor que lo invita o «<?= $esLider ? 'Directo a mi red' : 'Red directa de Diana' ?>».">
           <option value="">Selecciona…</option>
-          <?php foreach ($lideres as $l): ?>
-            <option value="<?= (int)$l['id'] ?>" <?= (int)($v['lider_id'] ?? 0) === (int)$l['id'] ? 'selected' : '' ?>><?= e($l['nombre']) ?></option>
+          <option value="0" <?= $invita === '0' ? 'selected' : '' ?>><?= $esLider ? '💜 Directo a mi red (no lo invitó un promotor)' : '💜 Red directa de Diana (no lo invitó un promotor)' ?></option>
+          <?php foreach ($porNivel as $n => $lista): ?>
+          <optgroup label="<?= e($nivelesInvita[$n]) ?>">
+            <?php foreach ($lista as $pr): ?>
+              <option value="<?= (int)$pr['id'] ?>" <?= $invita === (string)$pr['id'] ? 'selected' : '' ?>
+                      data-clase="<?= e($pr['invitados'] ? $pr['invitados'] . ($pr['invitados'] === 1 ? ' invitado' : ' invitados') : $pr['puntos'] . ' puntos') ?>"><?= e($pr['nombre'] . ($pr['zona'] ? ' · ' . $pr['zona'] : '')) ?></option>
+            <?php endforeach; ?>
+          </optgroup>
           <?php endforeach; ?>
         </select>
-        <?php if (isset($errores['lider_id'])): ?><em><?= e($errores['lider_id']) ?></em><?php endif; ?>
+        <?php if (isset($errores['referido_por'])): ?><em><?= e($errores['referido_por']) ?></em><?php endif; ?>
+        <small class="muted" style="display:block;margin-top:5px;line-height:1.45">
+          <?= $promotores ? 'Solo aparecen los promotores (' . num(count($promotores)) . '): quienes ya invitaron gente. El registro queda en la red de ese promotor y le suma puntos, como si se hubiera registrado con su enlace.'
+                          : 'Aún no hay promotores: aparecen aquí cuando alguien invita gente con su enlace.' ?></small>
       </label>
-      <?php endif; ?>
 
       <label class="field <?= isset($errores['mesa']) ? 'has-error' : '' ?>">
         <span>Mesa (opcional)</span>
