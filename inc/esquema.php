@@ -477,6 +477,13 @@ function esquema_pasos(): array
               duracion_ms INT UNSIGNED NOT NULL DEFAULT 0,
               KEY idx_cron_inicio (inicio)
             ) DEFAULT CHARSET=utf8mb4", 'registro del proceso automático de WhatsApp'],
+        // ---------- Textos del chat tipo WhatsApp (solo los que la dirección cambió) ----------
+        ['conv_textos', null, "CREATE TABLE IF NOT EXISTS conv_textos (
+              clave VARCHAR(40) NOT NULL PRIMARY KEY,
+              texto TEXT NOT NULL,
+              usuario_id INT NULL,
+              updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP
+            ) DEFAULT CHARSET=utf8mb4", 'textos del chat tipo WhatsApp'],
 
         // ---------- Historias ciudadanas: relatos de la gente, con autorización de datos y de publicación ----------
         ['historias_ciudadanas', null, "CREATE TABLE IF NOT EXISTS historias_ciudadanas (

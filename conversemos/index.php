@@ -135,7 +135,8 @@ if ($historial) {
     $historial['hoy'] = $historial['dia'] === 'Hoy';
 }
 $config = ['csrf' => $_SESSION['conv_csrf'], 'modo' => $modo, 'persona' => $datos, 'whatsapp' => strlen($wa) >= 12 ? "https://wa.me/$wa" : null,
-           'sitio' => wa_sitio(), 'historial' => $historial];
+           'sitio' => conv_sitio_corto(), 'historial' => $historial,
+           'textos' => conv_textos_chat($db)];   // lo que dice Diana (Admin › WhatsApp › Textos del chat)
 ?>
 <!doctype html>
 <html lang="es">
@@ -262,6 +263,10 @@ form{display:flex;align-items:flex-end;gap:6px;min-width:0}
 const CFG = <?= json_encode($config, JSON_UNESCAPED_UNICODE | JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT) ?>;
 // La llave ya quedó en la sesión: se quita de la barra de direcciones
 if (location.search) history.replaceState(null, '', location.pathname);
+
+// Lo que dice Diana sale de Admin › WhatsApp › Textos del chat; las {variables} se llenan con lo que se va sabiendo
+const ctx = { sitio: CFG.sitio };
+const t = k => String(CFG.textos[k] ?? '').replace(/\{(\w+)\}/g, (m, v) => ctx[v] != null ? ctx[v] : m);
 
 const chat = document.getElementById('chat'), estado = document.getElementById('estado');
 const form = document.getElementById('compositor'), btnEnviar = document.getElementById('enviar');
@@ -503,57 +508,62 @@ async function conversar() {
   if (CFG.modo === 'registro') return registro(CFG.persona);
   const p = CFG.persona;
   if (!p) {
-    await bot('¡Hola! 💜');
-    await bot('Este enlace ya no está activo o no es válido 😕');
-    await bot('Responde *Sí* a mi mensaje en WhatsApp y te envío uno nuevo. Y si aún no haces parte de la red, puedes sumarte aquí:');
-    enlace('💜 Quiero registrarme', '/#sumate');
+    await bot(t('vencido_1'));
+    await bot(t('vencido_2'));
+    await bot(t('vencido_3'));
+    enlace(t('vencido_boton'), '/#sumate');
     document.getElementById('pie').classList.add('oculto');
     return;
   }
+  Object.assign(ctx, { primer: p.primer, nombre: p.nombre, zona: p.zona });
 
   let tiene = p.tiene;
   if (p.completado) {
-    await bot(`¡Qué alegría verte otra vez por aquí, ${p.primer}! 💜 Ya tengo tus datos guardados.`);
-    const r = await botones(['Actualizar mis datos', 'Así están bien']);
+    await bot(t('otra_vez'));
+    const asiEstan = t('otra_vez_bien');
+    const r = await botones([t('otra_vez_actualizar'), asiEstan]);
     yo(r).visto();
-    if (r === 'Así están bien') return despedida(p, false);
+    if (r === asiEstan) return despedida(p, false);
     tiene = { ...tiene, direccion: false, email: false, profesion: false };
   } else {
-    await bot(`¡Qué bueno que estés aquí, ${p.primer}! 💜 Son unas preguntas cortitas.`);
+    await bot(t('inicio_datos'));
   }
 
   // Nombre
-  await bot(`¿Tu nombre completo es *${p.nombre}*?`);
-  let r = await botones(['Sí, así es', 'Corregirlo']);
+  await bot(t('nombre_confirmar'));
+  const corregir = t('nombre_corregir');
+  let r = await botones([t('nombre_si'), corregir]);
   yo(r).visto();
-  if (r === 'Corregirlo') {
-    await bot('Escríbeme tu nombre completo, por favor ✍️');
-    const n = await preguntar('nombre', { placeholder: 'Nombres y apellidos' });
+  if (r === corregir) {
+    await bot(t('nombre_corregir_pide'));
+    const n = await preguntar('nombre', { placeholder: t('nombre_ayuda') });
     p.primer = n.split(' ')[0];
+    Object.assign(ctx, { primer: p.primer, nombre: n });
   }
 
   // Cumpleaños
   if (!tiene.cumple) {
-    await bot('¿Cuándo es tu cumpleaños? 🎂 Me encantaría saludarte ese día.');
+    await bot(t('cumple_pregunta'));
     await preguntar('cumple', { tipo: 'date', placeholder: 'Fecha de nacimiento' }, fechaBonita);
-    await bot('¡Anotado! 🎉');
+    await bot(t('cumple_ok'));
   }
 
   // Barrio o vereda
   let mudo = !p.zona_id;
   if (p.zona_id) {
-    await bot(`¿Sigues viviendo en *${p.zona}*?`);
-    r = await botones(['Sí', 'Me mudé']);
+    await bot(t('zona_sigue'));
+    const meMude = t('zona_sigue_no');
+    r = await botones([t('zona_sigue_si'), meMude]);
     yo(r).visto();
-    mudo = r === 'Me mudé';
+    mudo = r === meMude;
   }
   if (mudo) {
-    await bot('¿En qué barrio o vereda vives? Escribe el nombre y elígelo de la lista 👇');
-    await preguntarLista('zona', p.zonas, 'Escribe tu barrio o vereda…');
+    await bot(t('zona_pregunta'));
+    await preguntarLista('zona', p.zonas, t('zona_ayuda'));
   }
   if (!tiene.profesion) {
-    await bot('¿A qué te dedicas? 💼');
-    await preguntarLista('profesion', p.profesiones, 'Escribe tu profesión u oficio…');
+    await bot(t('profesion_pregunta'));
+    await preguntarLista('profesion', p.profesiones, t('profesion_ayuda'));
   }
   if (!tiene.genero && Object.keys(p.generos).length) await preguntarGenero(p.generos);
   return completar(p, tiene);
@@ -562,24 +572,24 @@ async function conversar() {
 /** Últimas preguntas (dirección, correo y qué sueña) y despedida: las usan los dos modos. */
 async function completar(p, tiene) {
   if (!tiene.direccion) {
-    await bot('¿Me compartes tu dirección? 🏡 Así sé dónde encontrarte cuando vaya por tu sector.');
-    await preguntar('direccion', { placeholder: 'Ej. Calle 5 # 8-20, casa azul', saltar: 'Prefiero no decirla' });
+    await bot(t('direccion_pregunta'));
+    await preguntar('direccion', { placeholder: t('direccion_ayuda'), saltar: t('direccion_omitir') });
   }
   if (!tiene.email) {
-    await bot('¿Tienes correo electrónico? 📧 Es opcional.');
-    await preguntar('email', { tipo: 'email', placeholder: 'tucorreo@gmail.com', saltar: 'No tengo' });
+    await bot(t('correo_pregunta'));
+    await preguntar('email', { tipo: 'email', placeholder: t('correo_ayuda'), saltar: t('correo_omitir') });
   }
-  await bot('Y ahora lo más importante para mí 💜');
-  await bot('Cuéntame, ¿cómo estás y qué sueñas para Garzón?');
-  const s = await preguntar('sueno', { tipo: 'largo', placeholder: 'Escríbeme lo que quieras…', saltar: 'Ahora no' });
-  if (s !== null) await bot('Gracias por contármelo. Lo voy a leer con mucho cariño 🙏');
+  await bot(t('sueno_intro'));
+  await bot(t('sueno_pregunta'));
+  const s = await preguntar('sueno', { tipo: 'largo', placeholder: t('sueno_ayuda'), saltar: t('sueno_omitir') });
+  if (s !== null) await bot(t('sueno_gracias'));
   await guardar('fin', '');
   return despedida(p, true);
 }
 
 /** Pregunta el género con botones; devuelve la clave elegida (mujer, hombre…). */
 async function preguntarGenero(generos) {
-  await bot('¿Cómo te identificas?');
+  await bot(t('genero_pregunta'));
   const etiquetas = Object.values(generos);
   for (;;) {
     const g = await botones(etiquetas);
@@ -603,18 +613,20 @@ async function registro(p) {
     conCedula = !!g.documento;
   }
   if (nombre) {
-    await bot(`¡Qué bueno que estés aquí, ${nombre.split(' ')[0]}! 💜 Son unas preguntas cortitas para conocerte.`);
+    Object.assign(ctx, { primer: nombre.split(' ')[0], nombre });
+    await bot(t('inicio_registro_nombre'));
   } else {
-    await bot('¡Qué bueno que estés aquí! 💜 Son unas preguntas cortitas para conocerte.');
-    await bot('Para empezar, ¿cómo te llamas? Escríbeme tu nombre completo ✍️');
-    nombre = await preguntar('nombre', { placeholder: 'Nombres y apellidos' });
-    await bot(`¡Mucho gusto, ${nombre.split(' ')[0]}! 🤗`);
+    await bot(t('inicio_registro'));
+    await bot(t('nombre_pregunta'));
+    nombre = await preguntar('nombre', { placeholder: t('nombre_ayuda') });
+    Object.assign(ctx, { primer: nombre.split(' ')[0], nombre });
+    await bot(t('nombre_gusto'));
   }
-  const primer = nombre.split(' ')[0];
+  const primer = ctx.primer;
 
-  if (!conCedula) await bot('¿Cuál es tu número de cédula? Lo necesito para tu registro en la red.');
+  if (!conCedula) await bot(t('cedula_pregunta'));
   for (; !conCedula;) {
-    const v = await escribir({ tipo: 'numero', placeholder: 'Solo números, sin puntos' });
+    const v = await escribir({ tipo: 'numero', placeholder: t('cedula_ayuda') });
     const m = yo(v);
     const r = await guardar('documento', v);
     if (r.ok) { m.visto(); break; }
@@ -622,49 +634,52 @@ async function registro(p) {
     if (r.fin === 'registrado') return terminarSinGuardar();
   }
 
-  await bot('¿Cuándo es tu cumpleaños? 🎂 Me encantaría saludarte ese día.');
+  await bot(t('cumple_pregunta'));
   await preguntar('cumple', { tipo: 'date', placeholder: 'Fecha de nacimiento' }, fechaBonita);
-  await bot('¡Anotado! 🎉');
+  await bot(t('cumple_ok'));
 
   const genero = await preguntarGenero(p.generos);
 
   let zonaLista = false;
   if (c.zona_id) {
-    await bot(`¿Vives en *${c.zona}*?`);
-    const z = await botones(['Sí', 'No, en otro lugar']);
+    ctx.zona = c.zona;
+    await bot(t('zona_vives'));
+    const siVivo = t('zona_vives_si');
+    const z = await botones([siVivo, t('zona_vives_no')]);
     yo(z).visto();
-    zonaLista = z === 'Sí' && (await guardar('zona', c.zona_id)).ok;
+    zonaLista = z === siVivo && (await guardar('zona', c.zona_id)).ok;
   }
   if (!zonaLista) {
-    await bot('¿En qué barrio o vereda vives? Escribe el nombre y elígelo de la lista 👇');
-    await preguntarLista('zona', p.zonas, 'Escribe tu barrio o vereda…');
+    await bot(t('zona_pregunta'));
+    await preguntarLista('zona', p.zonas, t('zona_ayuda'));
   }
 
-  await bot('¿A qué te dedicas? 💼');
-  await preguntarLista('profesion', p.profesiones, 'Escribe tu profesión u oficio…');
+  await bot(t('profesion_pregunta'));
+  await preguntarLista('profesion', p.profesiones, t('profesion_ayuda'));
 
-  await bot('Para guardar tus datos necesito tu autorización 🔒 Los usamos solo para mantenernos en contacto contigo y nunca los compartimos.');
-  enlace('📄 Ver la política de datos', '/privacidad/', true);
-  await bot('¿Me autorizas a guardar tus datos? (Ley 1581 de 2012)');
-  const a = await botones(['Sí, autorizo', 'No autorizo']);
+  await bot(t('autorizacion_intro'));
+  enlace(t('autorizacion_enlace'), '/privacidad/', true);
+  await bot(t('autorizacion_pregunta'));
+  const noAutorizo = t('autorizacion_no');
+  const a = await botones([t('autorizacion_si'), noAutorizo]);
   yo(a).visto();
-  if (a === 'No autorizo') {
-    await bot('Entiendo 💜 Sin tu autorización no puedo guardar tus datos.');
-    await bot('Si cambias de opinión, abre otra vez el enlace que te envié por WhatsApp. Un abrazo, Diana.');
+  if (a === noAutorizo) {
+    await bot(t('no_autoriza'));
+    await bot(t('no_autoriza_2'));
     return terminarSinGuardar();
   }
   const r = await guardar('registrar', 'si');
   if (!r.ok) { await bot(r.msg); return terminarSinGuardar(); }
   const persona = r.persona;
   if (r.msg === 'ya') {
-    await bot(`¡${primer}, ya haces parte de la red! 💜`);
+    await bot(t('ya_en_red'));
   } else {
     // Bienvenida y agradecimiento por registrarse
-    const bienvenida = { mujer: 'Bienvenida', hombre: 'Bienvenido' }[genero] || 'Te doy la bienvenida';
-    await bot(`¡${bienvenida} a la red, ${primer}! 💜`);
-    await bot('Gracias de corazón por confiarme tus datos. Significa mucho para mí.');
-    await bot(`Ya tienes tu panel en *${CFG.sitio.replace(/^https?:\/\//, '')}/mi* 🙌 Tu usuario y tu clave son tu número de cédula. Al entrar por primera vez te pediré crear una clave nueva, solo tuya 🔐`);
-    await bot('Cuando esté por tu sector me comunicaré contigo para escucharte 🤗');
+    ctx.bienvenida = { mujer: 'Bienvenida', hombre: 'Bienvenido' }[genero] || 'Te doy la bienvenida';
+    await bot(t('bienvenida'));
+    await bot(t('bienvenida_gracias'));
+    await bot(t('bienvenida_panel'));
+    await bot(t('bienvenida_sector'));
   }
   return completar({ ...persona, primer }, persona.tiene);
 }
@@ -681,11 +696,12 @@ function enlace(texto, url, nuevaPestana = false) {
 }
 
 async function despedida(p, guardado) {
-  if (guardado) await bot(`¡Listo, ${p.primer}! Ya quedaron guardados tus datos ✅`);
-  await bot('Pronto te escribo para invitarte a nuestro próximo encuentro. Me haría muy feliz verte 💜');
-  await bot('Un abrazo,\n*Diana Montes*');
+  ctx.primer = p.primer;
+  if (guardado) await bot(t('despedida_listo'));
+  await bot(t('despedida'));
+  await bot(t('despedida_firma'));
   document.getElementById('pie').classList.add('oculto');
-  if (CFG.whatsapp) enlace('💬 Volver a WhatsApp', CFG.whatsapp);
+  if (CFG.whatsapp) enlace(t('despedida_boton'), CFG.whatsapp);
 }
 
 conversar();

@@ -79,7 +79,8 @@ $diasCola = $cupo['tope'] ? (int)ceil($cupo['pendientes'] / $cupo['tope']) : 0;
 <section class="card" style="margin-top:16px">
   <h3>Conversemos: respuestas al "¿Conversamos?" <span class="tag tag-grey small"><?= num(count($conversaciones)) ?></span></h3>
   <p class="muted small" style="margin-bottom:10px;line-height:1.6">Quienes tocaron <b>Sí</b> recibieron solos su enlace al chat de datos; quienes tocaron <b>No</b>, un agradecimiento.
-    Los datos que confirman en el chat se guardan de una vez en su registro.</p>
+    Los datos que confirman en el chat se guardan de una vez en su registro.
+    <?php if ($esDireccion): ?><a href="<?= url('whatsapp/chat') ?>">✏️ Cambiar lo que dice Diana en el chat</a><?php endif; ?></p>
   <div class="tbl-wrap">
   <table class="cola">
     <tr><th>Persona</th><th>Respondió</th><th>Enlace</th><th>Datos que confirmó</th><th>Qué sueña para Garzón</th></tr>
