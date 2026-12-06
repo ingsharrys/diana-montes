@@ -209,7 +209,9 @@ class SimpatizantesController extends Controller
             'zonas'       => $cat->zonas(),
             'profesiones' => $cat->profesiones(),
             'puestos'     => $cat->puestos(),
-            'lideres'     => $cat->lideres(),
+            // "¿Quién lo invita?": solo promotores (un líder ve solo los de su red)
+            'promotores'  => promotor_lista_vincular(\Core\Database::conexion(), Auth::tieneRol('lider') ? Auth::id() : null),
+            'esLider'     => Auth::tieneRol('lider'),
             'pideGenero'  => (new Simpatizante())->pideGenero(),
             'compromisos' => compromisos_disponibles(\Core\Database::conexion()),
             'errores'     => $errores,
@@ -235,14 +237,14 @@ class SimpatizantesController extends Controller
             'profesion_id'     => (int)($_POST['profesion_id'] ?? 0),
             'nivel'            => isset(compromisos_disponibles(\Core\Database::conexion())[$_POST['nivel'] ?? ''])
                                     ? $_POST['nivel'] : 'simpatizante',
-            'lider_id'         => (int)($_POST['lider_id'] ?? 0),
+            'invita'           => is_string($_POST['referido_por'] ?? null) ? trim($_POST['referido_por']) : '',
         ];
-
-        // El líder solo puede vincular a SU red
-        if (Auth::tieneRol('lider')) $v['lider_id'] = Auth::id();
 
         $modelo  = new Simpatizante();
         $errores = $this->validar($v, $modelo);
+        // Quién lo invita: un promotor (queda en su red y le suma puntos) o la red directa
+        [$v['referido_por'], $v['lider_id'], $errorInvita] = $this->quienInvita($v['invita']);
+        if ($errorInvita) $errores['referido_por'] = $errorInvita;
 
         if (empty($_POST['consentimiento'])) {
             $errores['consentimiento'] = 'Sin la autorización de datos (Ley 1581 de 2012) no se puede guardar el registro.';
@@ -287,7 +289,27 @@ class SimpatizantesController extends Controller
         if ($modelo->pideGenero() && !isset(GENEROS[$v['genero']])) $e['genero'] = 'Selecciona el género.';
         if ($v['zona_id'] <= 0)                           $e['zona_id'] = 'Selecciona la zona.';
         if ($v['profesion_id'] <= 0)                      $e['profesion_id'] = 'Selecciona la profesión: es la clave de los mensajes.';
-        if ($v['lider_id'] <= 0)                          $e['lider_id'] = 'Selecciona el líder que vincula.';
         return $e;
+    }
+
+    /**
+     * "¿Quién lo invita?" → [referido_por, lider_id, error]. Como en el registro de la página:
+     * el invitado de un promotor queda con el líder de ese promotor; sin promotor, en la red
+     * directa de Diana. Un líder del equipo siempre registra en su propia red.
+     */
+    private function quienInvita(string $invita): array
+    {
+        $db = \Core\Database::conexion();
+        $esLider = Auth::tieneRol('lider');
+        if ($invita === '') return [null, null, 'Elige quién lo invita (o «' . ($esLider ? 'Directo a mi red' : 'Red directa de Diana') . '»).'];
+        $promotor = null;
+        if ($invita !== '0') {
+            $promotor = ctype_digit($invita) ? (promotor_lista_vincular($db, $esLider ? Auth::id() : null, (int)$invita)[0] ?? null) : null;
+            if (!$promotor) return [null, null, 'Ese promotor no está en la lista. Búscalo de nuevo.'];
+        }
+        $lider = $esLider ? Auth::id()
+               : ($promotor && $promotor['lider_activo'] ? (int)$promotor['lider_id'] : promotor_lider_raiz($db));
+        if (!$lider) return [null, null, 'No hay un líder para la red directa de Diana: revisa LIDER_RAIZ_REF en la configuración.'];
+        return [$promotor ? (int)$promotor['id'] : null, $lider, null];
     }
 }
