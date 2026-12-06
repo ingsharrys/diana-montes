@@ -97,10 +97,11 @@ $marcaVieja = wa_con_marca_anterior($plantillas ?? []);
       <?php foreach ($plantillas as $p): if (!$p['compatible'] || $p['estado_meta'] !== 'APPROVED') continue; ?><option value="<?= (int)$p['id'] ?>"><?= e($p['nombre']) ?></option><?php endforeach; ?>
     </select>
     <input type="tel" name="telefono" data-tipo="celular" pattern="3[0-9]{9}" title="10 dígitos, empieza por 3" placeholder="Tu celular: 3XX XXX XXXX" aria-label="Celular de prueba" required>
-    <input type="text" name="nombre_prueba" maxlength="80" placeholder="Nombre para {{1}} (opcional)" aria-label="Nombre para la prueba" style="min-width:180px">
+    <input type="text" name="nombre_prueba" maxlength="80" placeholder="Nombre para la prueba (opcional)" aria-label="Nombre para la prueba" style="min-width:180px">
     <button class="btn btn-gold btn-mini" type="submit" <?= $configurado ? '' : 'disabled' ?>>Enviar prueba</button>
   </form>
-  <p class="muted small nota">Solo plantillas aprobadas. El nombre sale del que escribas; si lo dejas vacío, del registro de ese celular en la red o en los contactos; si no está en ninguno, se usa "María". Los demás datos son de ejemplo.</p>
+  <p class="muted small nota">Solo plantillas aprobadas. Se usan los datos reales de ese celular (si está en la red o en los contactos) y el nombre que escribas manda.
+    Si no hay nombre, esa parte llega en blanco: nunca se inventa uno. Solo el texto de un envío masivo, la tarea y el nivel van de ejemplo.</p>
 </section>
 <?php endif; ?>
 
@@ -257,7 +258,9 @@ $marcaVieja = wa_con_marca_anterior($plantillas ?? []);
       <p class="muted small nota">Respuesta rápida: la persona toca y te responde ese texto (un botón «SALIR» la da de baja sola). Enlace: abre una página, por ejemplo <?= e(wa_sitio()) ?>. Llamar: marca un número.</p>
     </details>
     <span class="field-titulo" style="margin-top:12px;display:block">Vista previa</span>
+    <label class="small" style="display:inline-flex;gap:6px;align-items:center;margin:2px 0 2px;cursor:pointer"><input type="checkbox" id="nuevaSinDatos"> Ver cómo le llega a quien le falta ese dato</label>
     <div class="wa-chat"><div class="wa-burbuja" id="nuevaPrevia"><span class="muted">Escribe el texto para ver la vista previa.</span></div></div>
+    <p class="muted small nota">Lo resaltado se cambia por el dato de cada persona. Si a alguien le falta (por ejemplo, el nombre), esa parte llega en blanco: nunca se pone un nombre o dato de ejemplo.</p>
     <div class="form-actions"><button class="btn btn-primary" type="submit" <?= $puedeCrear ? '' : 'disabled' ?>>Enviar a Meta para aprobación</button></div>
   </form>
 </section>
@@ -280,13 +283,15 @@ $marcaVieja = wa_con_marca_anterior($plantillas ?? []);
   }
   area.addEventListener('input', pintar); pintar();
 
-  // Vista previa tipo WhatsApp con datos de ejemplo
-  const ejemplos = <?= json_encode(WA_EJEMPLOS, JSON_UNESCAPED_UNICODE | JSON_HEX_TAG) ?>;
+  // Vista previa tipo WhatsApp: lo resaltado es el dato de cada persona (nunca un nombre de ejemplo)
   const form = document.getElementById('formNueva'), vista = document.getElementById('nuevaPrevia');
+  const sinDatos = document.getElementById('nuevaSinDatos');
   const esc = s => String(s).replace(/[&<>"]/g, c => ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;'}[c]));
+  const dato = c => opciones[c] ? '‹' + opciones[c].replace(/\s*\(.*$/, '') + '›' : '';
   function previa() {
     const campos = [...caja.querySelectorAll('select')].map(s => s.value);
-    const cuerpo = esc(area.value).replace(/\{\{\s*(\d+)\s*\}\}/g, (m, n) => '<mark>' + esc(ejemplos[campos[n - 1]] || '{{' + n + '}}') + '</mark>');
+    const cuerpo = esc(area.value).replace(/\{\{\s*(\d+)\s*\}\}/g, (m, n) => sinDatos.checked ? ''
+      : '<mark>' + esc(dato(campos[n - 1]) || '{{' + n + '}}') + '</mark>');
     const cab = document.getElementById('nuevaCab').value.trim(), pie = document.getElementById('nuevaPie').value.trim();
     const tipos = [...form.querySelectorAll('select[name="boton_tipo[]"]')].map(s => s.value);
     const botones = [...form.querySelectorAll('input[name="boton_texto[]"]')].map((i, k) => [tipos[k], i.value.trim()]).filter(b => b[1]);
