@@ -32,6 +32,137 @@ $filtrosEstado = ['' => 'Todos', 'por_enviar' => 'Por enviar', 'en_cola' => 'En 
     <span class="muted small"><?= $pct($r['registrados'], $r['si']) ?> % de quienes dijeron Sí · <?= num($r['bajas']) ?> bajas</span></section>
 </div>
 
+<?php /* ---------- Envíos en vivo: se actualiza solo cada 5 segundos ---------- */ ?>
+<section class="card vivo" id="envivo" style="margin-top:14px">
+  <div class="vivo-cab">
+    <h3>📡 Envíos en vivo <span class="vivo-punto" aria-hidden="true"></span></h3>
+    <span class="muted small" id="vHora">Cargando…</span>
+  </div>
+  <p class="vivo-estado" id="vEstado" role="status">Leyendo el estado de los envíos…</p>
+  <div class="vivo-kpis">
+    <div><b id="vEnviados">–</b><span>enviados hoy</span></div>
+    <div><b id="vEntregados">–</b><span>entregados hoy</span></div>
+    <div><b id="vErrores">–</b><span>con error hoy</span></div>
+    <div><b id="vCola">–</b><span>en cola</span></div>
+    <div><b id="vQuedan">–</b><span>quedan hoy por el tope</span></div>
+  </div>
+  <div class="progreso" title="Invitaciones enviadas de todas las que se pusieron en cola"><i id="vBarra" style="width:0"></i></div>
+  <p class="small muted" id="vEta"></p>
+  <?php if ($esDireccion): ?>
+  <label class="vivo-auto"><input type="checkbox" id="vAuto">
+    <span><b>Enviar desde esta página</b> mientras esté abierta: una vuelta cada minuto, al mismo ritmo. Úsalo si el cron de cPanel no está corriendo cada minuto.</span></label>
+  <?php endif; ?>
+  <div class="tbl-wrap" style="margin-top:10px">
+    <table class="cola vivo-tabla">
+      <thead><tr><th>Hora</th><th>Para</th><th>Estado</th></tr></thead>
+      <tbody id="vFeed"><tr><td colspan="3" class="muted small">Cargando…</td></tr></tbody>
+    </table>
+  </div>
+</section>
+<style>
+.vivo-cab{display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap}
+.vivo-punto{display:inline-block;width:9px;height:9px;border-radius:50%;background:var(--ok);margin-left:4px;vertical-align:middle;animation:vivoLatido 1.6s infinite}
+@keyframes vivoLatido{0%{box-shadow:0 0 0 0 rgba(46,158,91,.5)}70%{box-shadow:0 0 0 8px rgba(46,158,91,0)}100%{box-shadow:0 0 0 0 rgba(46,158,91,0)}}
+.vivo-estado{margin:10px 0;padding:9px 12px;border-radius:10px;font-size:13.5px;line-height:1.5;background:#F4F2FA}
+.vivo-estado.bien{background:#EAF7EF;color:#1D6B3C}.vivo-estado.medio{background:#FFF6E0;color:#8A5A00}.vivo-estado.mal{background:#FDECEB;color:#A2302A}
+.vivo-kpis{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:10px;margin:6px 0 10px}
+.vivo-kpis div{background:#FAF9FD;border:1px solid var(--line);border-radius:12px;padding:10px 12px;min-width:0}
+.vivo-kpis b{display:block;font-family:var(--head);font-size:22px;line-height:1.1}
+.vivo-kpis span{font-size:11.5px;color:var(--muted)}
+.vivo-auto{display:flex;gap:9px;align-items:flex-start;margin-top:8px;padding:10px 12px;border:1.5px dashed #D9CCF8;border-radius:12px;font-size:13px;line-height:1.45;cursor:pointer}
+.vivo-auto input{margin-top:3px;width:18px;height:18px;flex:none}
+.vivo-auto.activo{border-style:solid;border-color:var(--violeta);background:var(--violeta-soft)}
+.vivo-tabla td{vertical-align:top}
+.vivo-tabla tr.nuevo td{animation:vivoNuevo 2.5s ease-out}
+@keyframes vivoNuevo{from{background:#FFF3C4}to{background:transparent}}
+@media (max-width:760px){.vivo-kpis{grid-template-columns:repeat(2,minmax(0,1fr))}.vivo-kpis div:last-child{grid-column:1/-1}}
+</style>
+<script>
+(function () {
+  const URL_P = <?= json_encode(url('whatsapp/progreso')) ?>, URL_V = <?= json_encode(url('whatsapp/enviarvuelta')) ?>;
+  const CSRF = <?= json_encode(\Core\Csrf::token()) ?>;
+  const $ = id => document.getElementById(id);
+  const fmt = n => Number(n || 0).toLocaleString('es-CO');
+  const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+  const hace = s => s < 60 ? `hace ${s} s` : s < 3600 ? `hace ${Math.round(s / 60)} min` : `hace ${Math.floor(s / 3600)} h ${Math.round((s % 3600) / 60)} min`;
+  const ESTADOS = { en_cola: ['En cola', 'tag-gold'], pendiente: ['En cola', 'tag-gold'], enviado: ['Enviado', 'tag-blue'], entregado: ['Entregado', 'tag-blue'],
+                    leido: ['Leído', 'tag-green'], error: ['Con error', 'tag-red'], omitido: ['Omitido', 'tag-grey'] };
+  let vistos = null, aviso = '';
+
+  function estado(texto, clase) { const e = $('vEstado'); e.textContent = texto; e.className = 'vivo-estado ' + (clase || ''); }
+
+  function pintar(r) {
+    $('vHora').textContent = 'Actualizado a las ' + r.hora;
+    $('vEnviados').textContent = fmt(r.enviados_hoy);
+    $('vEntregados').textContent = fmt(r.contactos.entregados_hoy);
+    $('vErrores').textContent = fmt(r.errores_hoy);
+    $('vCola').textContent = fmt(r.en_cola);
+    $('vQuedan').textContent = fmt(r.quedan_hoy);
+    const total = r.contactos.enviados_total + r.contactos.en_cola;
+    $('vBarra').style.width = (total ? Math.round(r.contactos.enviados_total * 100 / total) : 0) + '%';
+    const pm = r.ritmo.por_minuto;
+    if (r.en_cola) {
+      const min = r.minutos_restantes, h = Math.floor(min / 60), m = min % 60;
+      $('vEta').textContent = `Faltan ${fmt(r.en_cola)}: a ${pm} por minuto son unas ${h ? h + ' h ' : ''}${m} min de envío`
+        + (r.dias_restantes > 1 ? ` (≈ ${r.dias_restantes} días con el horario y el tope actuales).` : '.') + ' ' + r.texto_ritmo + '.';
+    } else $('vEta').textContent = r.texto_ritmo + '.';
+
+    // ¿Está saliendo? (la última vuelta que envió algo)
+    const s = r.hace_vuelta;
+    if (r.detenido) estado('⛔ Se detuvo: ' + r.detenido, 'mal');
+    else if (!r.en_horario) estado('⏸ Fuera del horario de envío. ' + r.texto_ritmo + '.', '');
+    else if (!r.en_cola) estado('✅ No hay mensajes en cola: todo lo que se puso en cola ya salió.', 'bien');
+    else if (!r.quedan_hoy) estado('⛔ Se alcanzó el tope diario: lo que falta sale mañana. Puedes subir el tope en Ritmo de envío.', 'mal');
+    else if (s === null) estado('🔴 Todavía no ha corrido ninguna vuelta de envío. Pon el cron de cPanel a correr cada minuto, o activa «Enviar desde esta página».', 'mal');
+    else if (s <= 90) estado(`🟢 Enviando: la última vuelta fue ${hace(s)}` + (r.ultima_vuelta ? ` (${r.ultima_vuelta.enviados} enviados${r.ultima_vuelta.errores ? ', ' + r.ultima_vuelta.errores + ' con error' : ''})` : '') + `. Salen ${pm} por minuto.`, 'bien');
+    else if (s <= 330) estado(`🟡 La última vuelta fue ${hace(s)}: parece que el cron corre cada 5 minutos (salen de a ${pm * 5}). Ponlo cada minuto para que salgan parejos, o activa «Enviar desde esta página».`, 'medio');
+    else estado(`🔴 No ha salido nada ${hace(s)}: el cron no está corriendo. En cPanel › Trabajos de cron ponlo «Una vez por minuto», o activa «Enviar desde esta página».`, 'mal');
+    if (aviso) $('vEstado').textContent += ' · ' + aviso;
+
+    // Últimos mensajes (los nuevos se iluminan un momento)
+    const clave = f => f.tipo + f.tel + f.hora + f.estado;
+    $('vFeed').innerHTML = r.feed.length ? r.feed.map(f => {
+      const [txt, color] = ESTADOS[f.estado] || [f.estado, 'tag-grey'];
+      const nuevo = vistos && !vistos.has(clave(f));
+      return `<tr${nuevo ? ' class="nuevo"' : ''}><td class="small">${esc(f.hora)}<br><span class="muted">${hace(f.hace)}</span></td>`
+        + `<td><b>${esc(f.nombre)}</b><br><span class="muted small">${esc(f.tel)} · ${esc(f.tipo)}</span></td>`
+        + `<td><span class="tag ${color} small">${txt}</span>${f.estado === 'error' && f.detalle ? `<br><span class="small" style="color:var(--bad)">${esc(f.detalle)}</span>` : ''}</td></tr>`;
+    }).join('') : '<tr><td colspan="3" class="muted small">Aún no ha salido ningún mensaje.</td></tr>';
+    vistos = new Set(r.feed.map(clave));
+  }
+
+  async function actualizar() {
+    if (document.hidden) return;
+    try {
+      const r = await (await fetch(URL_P, { credentials: 'same-origin', cache: 'no-store' })).json();
+      if (r.ok) pintar(r); else estado('WhatsApp no está activo todavía.', 'mal');
+    } catch (e) { estado('No pude leer el estado (¿sin conexión?). Lo intento de nuevo en unos segundos.', 'medio'); }
+  }
+  actualizar();
+  setInterval(actualizar, 5000);
+  document.addEventListener('visibilitychange', () => { if (!document.hidden) actualizar(); });
+
+  // "Enviar desde esta página": una vuelta cada minuto mientras la casilla esté marcada
+  const auto = $('vAuto');
+  if (!auto) return;
+  let reloj = null;
+  async function vuelta() {
+    try {
+      const fd = new URLSearchParams({ _csrf: CSRF });
+      const r = await (await fetch(URL_V, { method: 'POST', body: fd, credentials: 'same-origin' })).json();
+      aviso = r.ok ? `Desde esta página: ${r.enviados} enviados${r.errores ? ', ' + r.errores + ' con error' : ''}` + (r.detenido ? ' (' + r.detenido + ')' : '') : r.msg;
+    } catch (e) { aviso = 'No se pudo enviar desde la página (¿sin conexión?).'; }
+    actualizar();
+  }
+  auto.addEventListener('change', () => {
+    auto.closest('.vivo-auto').classList.toggle('activo', auto.checked);
+    clearInterval(reloj);
+    if (auto.checked) { vuelta(); reloj = setInterval(vuelta, 60000); } else { aviso = ''; actualizar(); }
+  });
+  window.addEventListener('beforeunload', e => { if (auto.checked) { e.preventDefault(); e.returnValue = ''; } });
+})();
+</script>
+
 <p class="aviso-legal" style="margin-top:14px">⚖️ Estas personas <b>no son parte de la red</b>: solo entran cuando responden <b>Sí</b> y completan el chat de registro, donde autorizan el tratamiento de sus datos.
   Escríbeles solo si la campaña tiene cómo demostrar que aceptaron ser contactadas (Ley 1581 de 2012 y política de WhatsApp: Meta exige ese permiso).
   Envía por tandas: si muchos bloquean o reportan el número, Meta baja su calidad y limita los envíos. Quien responda <b>SALIR</b> no vuelve a recibir mensajes

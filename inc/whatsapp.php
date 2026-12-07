@@ -134,20 +134,113 @@ function wa_ritmo_texto(PDO $db): string
 }
 
 /**
- * Cuántos mensajes puede enviar esta vuelta del proceso automático: los mensajes por
- * minuto multiplicados por los minutos desde la vuelta anterior (con el cron cada
- * minuto salen de a 4; cada 5 minutos, de a 20: el mismo ritmo).
+ * Cuántos mensajes puede enviar esta vuelta: los mensajes por minuto multiplicados por
+ * los minutos desde la vuelta anterior (con el cron cada minuto salen de a 4; cada 5
+ * minutos, de a 20). Si el cron y "Enviar desde esta página" corren a la vez, cada uno
+ * envía su parte y el ritmo total se mantiene. Tras una pausa larga, máximo 5 minutos.
  */
 function wa_cupo_vuelta(PDO $db): int
 {
     $porMinuto = max(1, wa_ritmo($db)['por_minuto']);
     if (!esquema_tiene($db, 'configuracion')) return $porMinuto * 5;
     $ultima = $db->query("SELECT valor FROM configuracion WHERE clave = 'wa_ultima_vuelta'")->fetchColumn();
-    $minutos = is_numeric($ultima) ? (time() - (int)$ultima) / 60 : 1;
-    $minutos = max(1, min(10, $minutos));   // tras una pausa larga no sale todo de golpe
-    $db->prepare("INSERT INTO configuracion (clave, valor) VALUES ('wa_ultima_vuelta', :v) ON DUPLICATE KEY UPDATE valor = VALUES(valor)")
-       ->execute(['v' => (string)time()]);
-    return (int)round($porMinuto * $minutos);
+    $minutos = is_numeric($ultima) ? min(5, max(0, (time() - (int)$ultima) / 60)) : 1;
+    $lote = (int)round($porMinuto * $minutos);
+    // Solo se cuenta la vuelta si envía algo: así el tiempo que falta se sigue sumando
+    if ($lote > 0) {
+        $db->prepare("INSERT INTO configuracion (clave, valor) VALUES ('wa_ultima_vuelta', :v) ON DUPLICATE KEY UPDATE valor = VALUES(valor)")
+           ->execute(['v' => (string)time()]);
+    }
+    return $lote;
+}
+
+/** Una vuelta de envío al ritmo configurado: primero la red (saludos, masivos) y, con lo que quede, los contactos. */
+function wa_vuelta(PDO $db): array
+{
+    $lote = wa_cupo_vuelta($db);
+    $s = ['lote' => $lote];
+    if ($lote < 1) return $s;
+    $s['envio'] = wa_procesar_cola($db, $lote);
+    $resto = $lote - (int)($s['envio']['enviados'] ?? 0);
+    if ($resto > 0 && wa_contactos_listo($db) && empty($s['envio']['detenido'])) $s['contactos'] = wa_contactos_procesar($db, $resto);
+    return $s;
+}
+
+/**
+ * Progreso de los envíos para el panel en vivo: si el proceso está corriendo, lo enviado
+ * hoy, lo que falta, cuánto tarda y los últimos mensajes (contactos y red).
+ */
+function wa_progreso(PDO $db): array
+{
+    $ritmo = wa_ritmo($db);
+    $ultima = esquema_tiene($db, 'configuracion') ? $db->query("SELECT valor FROM configuracion WHERE clave = 'wa_ultima_vuelta'")->fetchColumn() : false;
+    $c = ['en_cola' => 0, 'enviados_hoy' => 0, 'entregados_hoy' => 0, 'leidos_hoy' => 0, 'errores_hoy' => 0, 'enviados_total' => 0];
+    if (wa_contactos_listo($db)) {
+        $c = array_map('intval', $db->query("SELECT COALESCE(SUM(envio_estado = 'en_cola'), 0) AS en_cola,
+                    COALESCE(SUM(enviado_at >= CURDATE()), 0) AS enviados_hoy, COALESCE(SUM(entregado_at >= CURDATE()), 0) AS entregados_hoy,
+                    COALESCE(SUM(leido_at >= CURDATE()), 0) AS leidos_hoy,
+                    COALESCE(SUM(envio_estado = 'error' AND COALESCE(enviado_at, encolado_at) >= CURDATE()), 0) AS errores_hoy,
+                    COALESCE(SUM(enviado_at IS NOT NULL), 0) AS enviados_total
+             FROM wa_contactos")->fetch(PDO::FETCH_ASSOC));
+    }
+    $m = array_map('intval', $db->query("SELECT COALESCE(SUM(estado = 'pendiente'), 0) AS pendientes, COALESCE(SUM(enviado_at >= CURDATE()), 0) AS enviados_hoy,
+                                                COALESCE(SUM(estado = 'error' AND error_at >= CURDATE()), 0) AS errores_hoy
+                                         FROM wa_mensajes")->fetch(PDO::FETCH_ASSOC));
+    // Por qué se detuvo la última vuelta (tope, Meta frenó el número, token…)
+    $detenido = null; $ultimaVuelta = null;
+    if (esquema_tiene($db, 'wa_cron_log')) {
+        $log = $db->query('SELECT detalle, TIMESTAMPDIFF(SECOND, inicio, NOW()) AS hace FROM wa_cron_log ORDER BY inicio DESC LIMIT 1')->fetch(PDO::FETCH_ASSOC);
+        if ($log && (int)$log['hace'] < 900) {
+            $d = json_decode((string)$log['detalle'], true) ?: [];
+            foreach (['envio', 'contactos'] as $k) if (is_array($d[$k] ?? null) && !empty($d[$k]['detenido'])) $detenido = (string)$d[$k]['detenido'];
+            $ultimaVuelta = ['enviados' => (int)($d['envio']['enviados'] ?? 0) + (int)($d['contactos']['enviados'] ?? 0),
+                             'errores' => (int)($d['envio']['errores'] ?? 0) + (int)($d['contactos']['errores'] ?? 0)];
+        }
+    }
+    // Últimos mensajes: invitaciones a contactos y mensajes a la red
+    $feed = [];
+    if (wa_contactos_listo($db)) {
+        foreach ($db->query("SELECT nombre, telefono, envio_estado AS estado, error_detalle AS detalle, enviado_at AS fecha,
+                                    TIMESTAMPDIFF(SECOND, enviado_at, NOW()) AS hace
+                             FROM wa_contactos WHERE enviado_at IS NOT NULL ORDER BY enviado_at DESC, id DESC LIMIT 15")->fetchAll(PDO::FETCH_ASSOC) as $f) {
+            $feed[] = $f + ['tipo' => 'Contacto'];
+        }
+    }
+    foreach ($db->query("SELECT s.nombre, s.telefono, m.estado, m.error_detalle AS detalle, COALESCE(m.enviado_at, m.error_at) AS fecha,
+                                TIMESTAMPDIFF(SECOND, COALESCE(m.enviado_at, m.error_at), NOW()) AS hace
+                         FROM wa_mensajes m JOIN simpatizantes s ON s.id = m.simpatizante_id
+                         WHERE COALESCE(m.enviado_at, m.error_at) IS NOT NULL ORDER BY COALESCE(m.enviado_at, m.error_at) DESC, m.id DESC LIMIT 15")->fetchAll(PDO::FETCH_ASSOC) as $f) {
+        $feed[] = $f + ['tipo' => 'Red'];
+    }
+    usort($feed, fn($a, $b) => strcmp((string)$b['fecha'], (string)$a['fecha']));
+    // La hora se saca de "hace cuántos segundos" (calculado en la base): así sale en la hora de la campaña
+    $ahoraTz = new DateTimeImmutable('now', new DateTimeZone((string)wa_cfg('WA_ZONA_HORARIA', 'America/Bogota')));
+    $feed = array_map(fn($f) => [
+        'tipo' => $f['tipo'], 'nombre' => (string)$f['nombre'], 'tel' => strlen((string)$f['telefono']) > 6 ? substr($f['telefono'], 0, 3) . '··· ' . substr($f['telefono'], -3) : (string)$f['telefono'],
+        'estado' => (string)$f['estado'], 'detalle' => (string)($f['detalle'] ?? ''), 'hace' => (int)$f['hace'], 'hora' => $ahoraTz->modify('-' . max(0, (int)$f['hace']) . ' seconds')->format('g:i a'),
+    ], array_slice($feed, 0, 15));
+
+    $enCola = $c['en_cola'] + $m['pendientes'];
+    $horasDia = max(1, $ritmo['fin'] - $ritmo['inicio']);
+    $porDia = min($ritmo['tope'], $ritmo['por_minuto'] * 60 * $horasDia);
+    return [
+        'ritmo'       => $ritmo,
+        'texto_ritmo' => wa_ritmo_texto($db),
+        'en_horario'  => wa_en_horario($db),
+        'hace_vuelta' => is_numeric($ultima) ? max(0, time() - (int)$ultima) : null,   // segundos desde la última vuelta que envió
+        'ultima_vuelta' => $ultimaVuelta,
+        'detenido'    => $detenido,
+        'en_cola'     => $enCola,
+        'contactos'   => $c,
+        'red'         => $m,
+        'enviados_hoy' => $c['enviados_hoy'] + $m['enviados_hoy'],
+        'errores_hoy' => $c['errores_hoy'] + $m['errores_hoy'],
+        'quedan_hoy'  => max(0, $ritmo['tope'] - ($c['enviados_hoy'] + $m['enviados_hoy'])),
+        'minutos_restantes' => $ritmo['por_minuto'] > 0 ? (int)ceil($enCola / $ritmo['por_minuto']) : null,
+        'dias_restantes' => $porDia > 0 ? (int)ceil($enCola / $porDia) : null,
+        'feed'        => $feed,
+        'hora'        => $ahoraTz->format('g:i:s a'),
+    ];
 }
 
 /** ¿Hay credenciales para enviar? */
