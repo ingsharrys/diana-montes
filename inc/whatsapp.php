@@ -200,22 +200,25 @@ function wa_progreso(PDO $db): array
     // Últimos mensajes: invitaciones a contactos y mensajes a la red
     $feed = [];
     if (wa_contactos_listo($db)) {
-        foreach ($db->query("SELECT nombre, telefono, envio_estado AS estado, error_detalle AS detalle, enviado_at AS fecha,
+        foreach ($db->query("SELECT id, nombre, telefono, envio_estado AS estado, error_detalle AS detalle, enviado_at AS fecha,
                                     TIMESTAMPDIFF(SECOND, enviado_at, NOW()) AS hace
                              FROM wa_contactos WHERE enviado_at IS NOT NULL ORDER BY enviado_at DESC, id DESC LIMIT 15")->fetchAll(PDO::FETCH_ASSOC) as $f) {
-            $feed[] = $f + ['tipo' => 'Contacto'];
+            $feed[] = $f + ['tipo' => 'Contacto', 'clave' => 'contacto'];
         }
     }
-    foreach ($db->query("SELECT s.nombre, s.telefono, m.estado, m.error_detalle AS detalle, COALESCE(m.enviado_at, m.error_at) AS fecha,
+    foreach ($db->query("SELECT m.id, s.nombre, s.telefono, m.estado, m.error_detalle AS detalle, COALESCE(m.enviado_at, m.error_at) AS fecha,
                                 TIMESTAMPDIFF(SECOND, COALESCE(m.enviado_at, m.error_at), NOW()) AS hace
                          FROM wa_mensajes m JOIN simpatizantes s ON s.id = m.simpatizante_id
                          WHERE COALESCE(m.enviado_at, m.error_at) IS NOT NULL ORDER BY COALESCE(m.enviado_at, m.error_at) DESC, m.id DESC LIMIT 15")->fetchAll(PDO::FETCH_ASSOC) as $f) {
-        $feed[] = $f + ['tipo' => 'Red'];
+        $feed[] = $f + ['tipo' => 'Red', 'clave' => 'red'];
     }
     usort($feed, fn($a, $b) => strcmp((string)$b['fecha'], (string)$a['fecha']));
     // La hora se saca de "hace cuántos segundos" (calculado en la base): así sale en la hora de la campaña
     $ahoraTz = new DateTimeImmutable('now', new DateTimeZone((string)wa_cfg('WA_ZONA_HORARIA', 'America/Bogota')));
     $feed = array_map(fn($f) => [
+        'id' => (int)$f['id'], 'clave' => $f['clave'],
+        // Primeras palabras del mensaje tal como le llegó (con su nombre)
+        'extracto' => mb_strimwidth(preg_replace('/\s+/u', ' ', (string)(wa_como_llego($db, $f['clave'], (int)$f['id'])['mensaje']['texto'] ?? '')), 0, 90, '…'),
         'tipo' => $f['tipo'], 'nombre' => (string)$f['nombre'], 'tel' => strlen((string)$f['telefono']) > 6 ? substr($f['telefono'], 0, 3) . '··· ' . substr($f['telefono'], -3) : (string)$f['telefono'],
         'estado' => (string)$f['estado'], 'detalle' => (string)($f['detalle'] ?? ''), 'hace' => (int)$f['hace'], 'hora' => $ahoraTz->modify('-' . max(0, (int)$f['hace']) . ' seconds')->format('g:i a'),
     ], array_slice($feed, 0, 15));
@@ -240,6 +243,97 @@ function wa_progreso(PDO $db): array
         'dias_restantes' => $porDia > 0 ? (int)ceil($enCola / $porDia) : null,
         'feed'        => $feed,
         'hora'        => $ahoraTz->format('g:i:s a'),
+    ];
+}
+
+/** Plantilla por nombre (prefiere el idioma dado), con cuerpo, variables y extras. */
+function wa_plantilla_por_nombre(PDO $db, string $nombre, string $idioma = ''): ?array
+{
+    static $cache = [];
+    $k = $nombre . '|' . $idioma;
+    if (array_key_exists($k, $cache)) return $cache[$k];
+    $st = $db->prepare('SELECT nombre, idioma, cuerpo, variables, num_variables, extras FROM wa_plantillas WHERE nombre = :n ORDER BY (idioma = :i) DESC, id LIMIT 1');
+    $st->execute(['n' => $nombre, 'i' => $idioma]);
+    return $cache[$k] = ($st->fetch(PDO::FETCH_ASSOC) ?: null);
+}
+
+/** El mensaje armado con los datos de la persona: cuerpo, encabezado, pie y botones (una variable sin dato va en blanco). */
+function wa_mensaje_render(?array $tpl, array $valores): array
+{
+    if (!$tpl) return ['texto' => '', 'encabezado' => '', 'pie' => '', 'botones' => []];
+    $x = json_decode((string)($tpl['extras'] ?? ''), true) ?: [];
+    $texto = preg_replace_callback('/\{\{\s*(\d+)\s*\}\}/', fn($m) => wa_limpiar_parametro((string)($valores[(int)$m[1] - 1] ?? ''), ''), (string)$tpl['cuerpo']);
+    return [
+        'texto'      => (string)$texto,
+        'encabezado' => (string)($x['encabezado'] ?? ''),
+        'pie'        => (string)($x['pie'] ?? ''),
+        'botones'    => array_values(array_map(fn($b) => ['tipo' => (string)($b['tipo'] ?? ''), 'texto' => (string)($b['texto'] ?? '')], (array)($x['botones'] ?? []))),
+    ];
+}
+
+/**
+ * Cómo le llegó (o le va a llegar) el mensaje a una persona: la plantilla con sus datos,
+ * en qué va (enviado, entregado, leído o el error) y lo que respondió.
+ * $tipo: 'contacto' (invitación a la base de Excel) o 'red' (mensaje a un registro).
+ */
+function wa_como_llego(PDO $db, string $tipo, int $id): ?array
+{
+    $tz = new DateTimeZone((string)wa_cfg('WA_ZONA_HORARIA', 'America/Bogota'));
+    $ahora = new DateTimeImmutable('now', $tz);
+    // Las horas salen de "hace cuántos segundos" (calculado en la base): así van en la hora de la campaña
+    $hora = fn($hace) => $hace === null ? null : $ahora->modify('-' . max(0, (int)$hace) . ' seconds')->format('d/m g:i a');
+    $dif = fn(string $col) => "TIMESTAMPDIFF(SECOND, $col, NOW())";
+    if ($tipo === 'contacto') {
+        if (!wa_contactos_listo($db)) return null;
+        $st = $db->prepare("SELECT c.*, z.nombre AS zona_nombre, {$dif('c.enviado_at')} AS h_env, {$dif('c.entregado_at')} AS h_ent,
+                                   {$dif('c.leido_at')} AS h_lei, {$dif('c.respondio_at')} AS h_resp, {$dif('c.registrado_at')} AS h_reg
+                            FROM wa_contactos c LEFT JOIN zonas z ON z.id = c.zona_id WHERE c.id = :id");
+        $st->execute(['id' => $id]);
+        if (!($c = $st->fetch(PDO::FETCH_ASSOC)) || !$c['plantilla']) return null;
+        $tpl = wa_plantilla_por_nombre($db, (string)$c['plantilla'], (string)$c['idioma']);
+        $valores = $tpl ? wa_contactos_valores($db, $c, (string)$tpl['variables']) : [];
+        $estado = (string)$c['envio_estado'];
+        $respuesta = $c['respuesta'] ? ['texto' => $c['respuesta'] === 'si' ? 'Sí' : 'No', 'hora' => $hora($c['h_resp'])] : null;
+        $nota = $c['registrado_at'] ? 'Se unió a la red el ' . $hora($c['h_reg']) : ($c['baja_at'] ? 'Se dio de baja' : null);
+        $persona = ['nombre' => (string)$c['nombre'], 'telefono' => (string)$c['telefono']];
+        $tiempos = ['enviado' => $hora($c['h_env']), 'entregado' => $hora($c['h_ent']), 'leido' => $hora($c['h_lei'])];
+        $error = $estado === 'error' ? (string)$c['error_detalle'] : null;
+    } else {
+        $st = $db->prepare("SELECT m.*, s.nombre, s.telefono, s.token_panel, s.codigo_promotor, pr.nombre AS profesion, z.nombre AS zona,
+                                   u.nombre AS lider, pv.nombre AS puesto, s.mesa, o.nombre AS ocasion, op.nombre AS plantilla_ocasion,
+                                   {$dif('m.enviado_at')} AS h_env, {$dif('m.entregado_at')} AS h_ent, {$dif('m.leido_at')} AS h_lei
+                            FROM wa_mensajes m
+                            JOIN simpatizantes s ON s.id = m.simpatizante_id
+                            LEFT JOIN wa_ocasiones o ON o.id = m.ocasion_id
+                            LEFT JOIN wa_plantillas op ON op.id = o.plantilla_id
+                            LEFT JOIN profesiones pr ON pr.id = s.profesion_id
+                            LEFT JOIN zonas z ON z.id = s.zona_id
+                            LEFT JOIN usuarios u ON u.id = s.lider_id
+                            LEFT JOIN puestos_votacion pv ON pv.id = s.puesto_id
+                            WHERE m.id = :id");
+        $st->execute(['id' => $id]);
+        if (!($m = $st->fetch(PDO::FETCH_ASSOC))) return null;
+        $nombrePlantilla = (string)($m['plantilla'] ?: $m['plantilla_ocasion']);
+        if ($nombrePlantilla === '') return null;
+        $tpl = wa_plantilla_por_nombre($db, $nombrePlantilla);
+        $valores = $tpl ? wa_valores($db, $m, (string)$tpl['variables']) : [];
+        $estado = (string)$m['estado'];
+        $respuesta = null; $nota = $m['ocasion'] ? 'Ocasión: ' . $m['ocasion'] : null;
+        $persona = ['nombre' => (string)$m['nombre'], 'telefono' => (string)$m['telefono']];
+        $tiempos = ['enviado' => $hora($m['h_env']), 'entregado' => $hora($m['h_ent']), 'leido' => $hora($m['h_lei'])];
+        $error = $estado === 'error' ? trim(($m['error_codigo'] ? '(' . $m['error_codigo'] . ') ' : '') . (string)$m['error_detalle']) : null;
+    }
+    return [
+        'tipo'      => $tipo,
+        'nombre'    => $persona['nombre'],
+        'tel'       => strlen($persona['telefono']) > 6 ? substr($persona['telefono'], 0, 3) . '··· ' . substr($persona['telefono'], -3) : $persona['telefono'],
+        'plantilla' => $tpl['nombre'] ?? '',
+        'mensaje'   => wa_mensaje_render($tpl, $valores),
+        'estado'    => $estado,
+        'tiempos'   => $tiempos,
+        'error'     => $error,
+        'respuesta' => $respuesta,
+        'nota'      => $nota,
     ];
 }
 

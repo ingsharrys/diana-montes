@@ -73,6 +73,9 @@ $filtrosEstado = ['' => 'Todos', 'por_enviar' => 'Por enviar', 'en_cola' => 'En 
 .vivo-auto input{margin-top:3px;width:18px;height:18px;flex:none}
 .vivo-auto.activo{border-style:solid;border-color:var(--violeta);background:var(--violeta-soft)}
 .vivo-tabla td{vertical-align:top}
+.vivo-fila{cursor:pointer}.vivo-fila:hover td{background:#FAF8FF}
+.vivo-extracto{display:block;font-size:12px;color:#5B5670;font-style:italic;margin-top:3px;line-height:1.4}
+.vivo-ver{color:var(--violeta);font-weight:600}
 .vivo-tabla tr.nuevo td{animation:vivoNuevo 2.5s ease-out}
 @keyframes vivoNuevo{from{background:#FFF3C4}to{background:transparent}}
 @media (max-width:760px){.vivo-kpis{grid-template-columns:repeat(2,minmax(0,1fr))}.vivo-kpis div:last-child{grid-column:1/-1}}
@@ -124,9 +127,11 @@ $filtrosEstado = ['' => 'Todos', 'por_enviar' => 'Por enviar', 'en_cola' => 'En 
     $('vFeed').innerHTML = r.feed.length ? r.feed.map(f => {
       const [txt, color] = ESTADOS[f.estado] || [f.estado, 'tag-grey'];
       const nuevo = vistos && !vistos.has(clave(f));
-      return `<tr${nuevo ? ' class="nuevo"' : ''}><td class="small">${esc(f.hora)}<br><span class="muted">${hace(f.hace)}</span></td>`
-        + `<td><b>${esc(f.nombre)}</b><br><span class="muted small">${esc(f.tel)} · ${esc(f.tipo)}</span></td>`
-        + `<td><span class="tag ${color} small">${txt}</span>${f.estado === 'error' && f.detalle ? `<br><span class="small" style="color:var(--bad)">${esc(f.detalle)}</span>` : ''}</td></tr>`;
+      return `<tr class="vivo-fila${nuevo ? ' nuevo' : ''}" data-ver-tipo="${esc(f.clave)}" data-ver-id="${f.id}" title="Ver cómo le llegó"><td class="small">${esc(f.hora)}<br><span class="muted">${hace(f.hace)}</span></td>`
+        + `<td><b>${esc(f.nombre)}</b><br><span class="muted small">${esc(f.tel)} · ${esc(f.tipo)}</span>`
+        + `${f.extracto ? `<span class="vivo-extracto">«${esc(f.extracto)}»</span>` : ''}</td>`
+        + `<td><span class="tag ${color} small">${txt}</span>${f.estado === 'error' && f.detalle ? `<br><span class="small" style="color:var(--bad)">${esc(f.detalle)}</span>` : ''}`
+        + `<br><span class="small vivo-ver">👁 Ver mensaje</span></td></tr>`;
     }).join('') : '<tr><td colspan="3" class="muted small">Aún no ha salido ningún mensaje.</td></tr>';
     vistos = new Set(r.feed.map(clave));
   }
@@ -283,7 +288,8 @@ $filtrosEstado = ['' => 'Todos', 'por_enviar' => 'Por enviar', 'en_cola' => 'En 
       <td><b><?= e($c['nombre']) ?></b><br><span class="muted small"><?= e(enmascarar($c['telefono'])) ?></span></td>
       <td class="small"><?= e($c['zona_nombre'] ?: ($c['ubicacion'] ?: '—')) ?><?= $c['zona_tipo'] ? '<br><span class="muted">' . e($c['zona_tipo']) . '</span>' : '' ?></td>
       <td class="small"><?= e($c['lista']) ?></td>
-      <td><?= $etiquetaEstado($c) ?></td>
+      <td><?= $etiquetaEstado($c) ?>
+        <?php if ($c['plantilla'] && $c['envio_estado'] !== 'pendiente'): ?><br><button type="button" class="btn btn-ghost btn-mini ver-msg" style="margin-top:5px" data-ver-tipo="contacto" data-ver-id="<?= (int)$c['id'] ?>">👁 Ver mensaje</button><?php endif; ?></td>
       <td class="small muted"><?= $c['enviado_at'] ? 'Enviado ' . e(fecha_co($c['enviado_at'])) : 'Importado ' . e(fecha_co($c['created_at'])) ?>
         <?= $c['respondio_at'] ? '<br>Respondió ' . e(fecha_co($c['respondio_at'])) : '' ?></td>
     </tr>
@@ -292,3 +298,90 @@ $filtrosEstado = ['' => 'Todos', 'por_enviar' => 'Por enviar', 'en_cola' => 'En 
   </div>
   <p class="muted small nota">Se muestran los 100 más recientes. Los celulares salen ocultos.</p>
 </section>
+
+<?php /* ---------- Cómo le llegó el mensaje a una persona (se abre desde Envíos en vivo o la lista) ---------- */ ?>
+<dialog id="wmDialogo" class="wm-dialogo" aria-labelledby="wmTitulo">
+  <div class="wm-cab">
+    <div><b id="wmTitulo">Así le llegó</b><span class="muted small" id="wmSub"></span></div>
+    <button type="button" class="wm-cerrar" aria-label="Cerrar" onclick="this.closest('dialog').close()">✕</button>
+  </div>
+  <div class="wm-tel">
+    <div class="wm-barra"><img src="/img/diana-avatar.jpg" alt="" width="34" height="34"><div><b>Diana Montes</b><small>Cuenta de empresa</small></div></div>
+    <div class="wm-chat" id="wmChat"></div>
+  </div>
+  <div class="wm-estado" id="wmEstado"></div>
+</dialog>
+<style>
+.wm-dialogo{border:0;border-radius:18px;padding:14px;width:min(420px,calc(100vw - 24px));max-height:calc(100vh - 24px);box-shadow:0 24px 60px rgba(16,18,38,.35);background:var(--paper,#F6F4FB)}
+.wm-dialogo::backdrop{background:rgba(20,16,40,.45)}
+.wm-cab{display:flex;justify-content:space-between;align-items:flex-start;gap:10px;margin-bottom:10px}
+.wm-cab b{display:block;font-size:15px}
+.wm-cerrar{border:0;background:#fff;border-radius:50%;width:34px;height:34px;font-size:16px;cursor:pointer;box-shadow:0 1px 4px rgba(0,0,0,.12);flex:none}
+.wm-tel{border-radius:16px;overflow:hidden;border:1px solid #D9D3E6}
+.wm-barra{background:#008069;color:#fff;display:flex;align-items:center;gap:10px;padding:8px 12px}
+.wm-barra img{width:34px;height:34px;border-radius:50%;object-fit:cover;background:#fff}
+.wm-barra b{display:block;font-size:14px}.wm-barra small{display:block;font-size:11.5px;opacity:.85}
+.wm-chat{padding:12px 12px 16px;min-height:160px;max-height:min(56vh,520px);overflow-y:auto;font:14px/1.42 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Helvetica,Arial,sans-serif;color:#111B21;
+  background-color:#EFEAE2;background-image:radial-gradient(rgba(0,0,0,.045) 1px,transparent 1px);background-size:14px 14px}
+.wm-fila{display:flex;margin:3px 0}.wm-fila.sale{justify-content:flex-end}
+.wm-burbuja{position:relative;max-width:88%;padding:6px 8px 7px 9px;border-radius:8px;background:#fff;box-shadow:0 1px .5px rgba(11,20,26,.13);white-space:pre-wrap;overflow-wrap:anywhere}
+.wm-fila.entra .wm-burbuja{border-top-left-radius:0}
+.sale .wm-burbuja{background:#D9FDD3;border-top-right-radius:0}
+.wm-encabezado{display:block;font-weight:700;margin-bottom:4px}
+.wm-pie{display:block;font-size:12.5px;color:#667781;margin-top:5px}
+.wm-hora{float:right;margin:6px 0 -4px 10px;font-size:11px;color:#667781;white-space:nowrap}
+.wm-check{color:#53BDEB;letter-spacing:-3px;font-style:normal}
+.wm-botones{display:flex;flex-direction:column;gap:2px;margin:2px 0 4px;max-width:88%}
+.wm-botones span{background:#fff;color:#027EB5;border-radius:8px;box-shadow:0 1px .5px rgba(11,20,26,.13);padding:8px 10px;text-align:center;font-weight:500}
+.wm-nota{margin:10px auto 4px;background:#FFEECD;color:#54656F;font-size:12px;text-align:center;padding:5px 10px;border-radius:8px;width:max-content;max-width:94%}
+.wm-estado{margin-top:10px;font-size:13px;line-height:1.6}
+.wm-estado .paso{display:inline-flex;align-items:center;gap:4px;margin-right:10px;white-space:nowrap}
+.wm-estado .apagado{color:#A9A3B8}
+.wm-estado .error{display:block;color:var(--bad,#D6453D);font-weight:600}
+.ver-msg{white-space:nowrap}
+</style>
+<script>
+(function () {
+  const URL_M = <?= json_encode(url('whatsapp/mensaje')) ?>;
+  const dlg = document.getElementById('wmDialogo');
+  const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+  // *negrita*, _cursiva_ y ~tachado~ como en WhatsApp
+  const fmt = s => esc(s).replace(/\*([^*\n]+)\*/g, '<b>$1</b>').replace(/(^|[\s(])_([^_\n]+)_/g, '$1<i>$2</i>').replace(/~([^~\n]+)~/g, '<s>$1</s>');
+  const ICONO = { QUICK_REPLY: '↩ ', URL: '↗ ', PHONE_NUMBER: '☎ ' };
+
+  window.verMensaje = async function (tipo, id) {
+    document.getElementById('wmTitulo').textContent = 'Cargando…';
+    document.getElementById('wmSub').textContent = '';
+    document.getElementById('wmChat').innerHTML = '';
+    document.getElementById('wmEstado').innerHTML = '';
+    if (!dlg.open) dlg.showModal();
+    let r;
+    try { r = await (await fetch(URL_M + (URL_M.includes('?') ? '&' : '?') + 'tipo=' + encodeURIComponent(tipo) + '&id=' + encodeURIComponent(id), { credentials: 'same-origin', cache: 'no-store' })).json(); }
+    catch (e) { r = { ok: false, msg: 'No pude cargar el mensaje (¿sin conexión?).' }; }
+    if (!r.ok) { document.getElementById('wmTitulo').textContent = r.msg || 'No encontré ese mensaje.'; return; }
+    const enCola = r.estado === 'en_cola' || r.estado === 'pendiente';
+    document.getElementById('wmTitulo').textContent = (enCola ? 'Así le va a llegar a ' : 'Así le llegó a ') + r.nombre;
+    document.getElementById('wmSub').textContent = r.tel + ' · plantilla ' + r.plantilla;
+    const m = r.mensaje, t = r.tiempos;
+    const hora = (t.enviado || '').split(' ').slice(1).join(' ') || '';
+    let html = `<div class="wm-fila entra"><div class="wm-burbuja">${m.encabezado ? `<span class="wm-encabezado">${fmt(m.encabezado)}</span>` : ''}${fmt(m.texto)}`
+      + `${m.pie ? `<span class="wm-pie">${esc(m.pie)}</span>` : ''}<span class="wm-hora">${esc(hora)}</span></div></div>`;
+    if (m.botones.length) html += '<div class="wm-botones">' + m.botones.map(b => `<span>${ICONO[b.tipo] || ''}${esc(b.texto)}</span>`).join('') + '</div>';
+    if (r.respuesta) html += `<div class="wm-fila sale"><div class="wm-burbuja">${esc(r.respuesta.texto)}<span class="wm-hora">${esc((r.respuesta.hora || '').split(' ').slice(1).join(' '))} <i class="wm-check">✓✓</i></span></div></div>`;
+    if (r.nota) html += `<div class="wm-nota">${esc(r.nota)}</div>`;
+    document.getElementById('wmChat').innerHTML = html;
+    // En qué va: enviado, entregado, leído (o el error)
+    const paso = (ok, icono, txt, cuando) => `<span class="paso${ok ? '' : ' apagado'}">${icono} ${txt}${cuando ? ' ' + esc(cuando) : ''}</span>`;
+    document.getElementById('wmEstado').innerHTML = enCola
+      ? '⏳ <b>En cola</b>: todavía no ha salido. Así se verá cuando le llegue.'
+      : paso(!!t.enviado, '✓', 'Enviado', t.enviado) + paso(!!t.entregado, '✓✓', 'Entregado', t.entregado)
+        + paso(!!t.leido, '<span style="color:#53BDEB">✓✓</span>', 'Leído', t.leido)
+        + (r.error ? `<span class="error">⚠ No le llegó: ${esc(r.error)}</span>` : '');
+  };
+  document.addEventListener('click', e => {
+    const x = e.target.closest('[data-ver-id]');
+    if (x) { e.preventDefault(); window.verMensaje(x.dataset.verTipo, x.dataset.verId); }
+  });
+  dlg.addEventListener('click', e => { if (e.target === dlg) dlg.close(); });   // tocar fuera la cierra
+})();
+</script>
