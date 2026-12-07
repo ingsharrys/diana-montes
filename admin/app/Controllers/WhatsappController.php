@@ -690,6 +690,19 @@ class WhatsappController extends Controller
         exit;
     }
 
+    /** GET whatsapp/mensaje?tipo=contacto|red&id=N: el mensaje como le llegó a esa persona (JSON). */
+    public function mensaje(): void
+    {
+        Auth::requerirRol('direccion', 'coordinador');
+        header('Content-Type: application/json; charset=utf-8');
+        header('Cache-Control: no-store');
+        $db = Database::conexion();
+        $tipo = ($_GET['tipo'] ?? '') === 'red' ? 'red' : 'contacto';
+        $m = wa_disponible($db) ? wa_como_llego($db, $tipo, (int)($_GET['id'] ?? 0)) : null;
+        echo json_encode($m ? ['ok' => true] + $m : ['ok' => false, 'msg' => 'No encontré ese mensaje.'], JSON_UNESCAPED_UNICODE);
+        exit;
+    }
+
     /**
      * POST whatsapp/enviarvuelta: una vuelta de envío al ritmo configurado, desde el navegador
      * ("Enviar desde esta página"). Sirve si el cron de cPanel no está corriendo cada minuto.
