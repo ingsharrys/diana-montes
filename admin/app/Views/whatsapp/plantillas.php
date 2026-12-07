@@ -127,7 +127,7 @@ $marcaVieja = wa_con_marca_anterior($plantillas ?? []);
         <div class="pl-media">
           <?php if ($md['link'] && $md['formato'] === 'IMAGE'): ?><a href="<?= e($md['link']) ?>" target="_blank" rel="noopener"><img src="<?= e($md['link']) ?>" alt="Imagen de la plantilla" loading="lazy"></a>
           <?php elseif ($md['link']): ?><video src="<?= e($md['link']) ?>" controls preload="metadata" playsinline></video>
-          <?php else: ?><span style="color:var(--bad)">⚠ Falta <?= e(WA_MEDIA[$md['formato']][3]) ?> que se envía: súbelo para poder usarla.</span><?php endif; ?>
+          <?php else: ?><span style="color:var(--bad)">⚠ Falta <?= e(WA_MEDIA[$md['formato']][3]) ?> que se envía: <?= $md['formato'] === 'VIDEO' ? 'súbelo' : 'súbela' ?> para poder usarla.</span><?php endif; ?>
           <?php if ($esDireccion): ?>
           <form method="post" action="<?= url('whatsapp/mediaplantilla/' . (int)$p['id']) ?>" enctype="multipart/form-data">
             <?= \Core\Csrf::campo() ?>

@@ -270,14 +270,50 @@ function wa_contactos_encolar_uno(PDO $db, int $id, array $plantilla): bool
 
 /* ======================= Envío ======================= */
 
-/** Plantillas aprobadas que se pueden enviar a contactos (solo usan su nombre o su barrio). */
-function wa_contactos_plantillas(PDO $db): array
+/**
+ * Plantillas aprobadas que se pueden enviar a contactos (solo usan su nombre o su barrio).
+ * Con $conSinArchivo también las que llevan imagen o video y aún no lo tienen
+ * ('falta_archivo' => true): se muestran para subírselo, pero no se envían así.
+ */
+function wa_contactos_plantillas(PDO $db, bool $conSinArchivo = false): array
 {
-    $todas = $db->query("SELECT * FROM wa_plantillas WHERE estado_meta = 'APPROVED' AND compatible = 1 ORDER BY nombre")->fetchAll(PDO::FETCH_ASSOC);
-    return array_values(array_filter($todas, function ($p) {
-        $campos = array_filter(explode(',', (string)$p['variables']));
-        return count($campos) === (int)$p['num_variables'] && !array_diff($campos, WA_CONTACTO_VARIABLES) && wa_plantilla_con_archivo($p);
-    }));
+    $r = [];
+    foreach ($db->query("SELECT * FROM wa_plantillas WHERE estado_meta = 'APPROVED' AND compatible = 1 ORDER BY nombre")->fetchAll(PDO::FETCH_ASSOC) as $p) {
+        if (wa_contactos_motivo_no_sirve($p) !== null) continue;
+        $p['falta_archivo'] = !wa_plantilla_con_archivo($p);
+        if (!$p['falta_archivo'] || $conSinArchivo) $r[] = $p;
+    }
+    return $r;
+}
+
+/** Por qué una plantilla aprobada no sirve para invitar contactos (null si sirve). */
+function wa_contactos_motivo_no_sirve(array $p): ?string
+{
+    $campos = array_values(array_filter(array_map('trim', explode(',', (string)$p['variables']))));
+    if (count($campos) !== (int)$p['num_variables']) return 'falta decir qué dato va en cada {{número}} (en la pestaña Plantillas)';
+    if (array_diff($campos, WA_CONTACTO_VARIABLES)) return 'usa datos que los contactos no tienen: solo sirven el nombre y el barrio';
+    return null;
+}
+
+/**
+ * Plantillas que no salen en la lista para invitar, agrupadas por el motivo: en
+ * revisión de Meta, pausadas, sin variables asignadas o con datos que no sirven.
+ * Devuelve [motivo => [nombres]].
+ */
+function wa_contactos_plantillas_ocultas(PDO $db): array
+{
+    $r = [];
+    $filas = $db->query("SELECT * FROM wa_plantillas WHERE estado_meta IN ('APPROVED', 'PENDING', 'IN_APPEAL', 'PAUSED') ORDER BY nombre")->fetchAll(PDO::FETCH_ASSOC);
+    foreach ($filas as $p) {
+        $motivo = match (true) {
+            $p['estado_meta'] === 'PAUSED'   => 'Meta la pausó (por bloqueos o reportes)',
+            $p['estado_meta'] !== 'APPROVED' => 'Meta aún la está revisando: en un rato pulsa «Traer plantillas de Meta» en la pestaña Plantillas',
+            !$p['compatible']                => 'tiene algo que la plataforma no puede enviar (documento, ubicación, botones con datos o variables con nombre)',
+            default                          => wa_contactos_motivo_no_sirve($p),
+        };
+        if ($motivo !== null) $r[$motivo][] = $p['nombre'];
+    }
+    return $r;
 }
 
 /** Condición SQL de los contactos que se pueden invitar, con filtros opcionales (lista, zona_tipo). */
@@ -313,6 +349,31 @@ function wa_contactos_encolar(PDO $db, array $plantilla, array $f, int $max): in
 function wa_contactos_cancelar(PDO $db): int
 {
     return $db->exec("UPDATE wa_contactos SET envio_estado = 'pendiente', encolado_at = NULL WHERE envio_estado = 'en_cola'");
+}
+
+/** Con qué plantilla va lo que está en cola: [['plantilla', 'idioma', 'n']…], la más usada primero. */
+function wa_contactos_cola_plantillas(PDO $db): array
+{
+    return $db->query("SELECT plantilla, idioma, COUNT(*) AS n FROM wa_contactos WHERE envio_estado = 'en_cola'
+                       GROUP BY plantilla, idioma ORDER BY n DESC")->fetchAll(PDO::FETCH_ASSOC);
+}
+
+/**
+ * Cambia la plantilla de todo lo que está en cola: lo que falta por salir sale con la
+ * nueva, en el mismo orden. Espera a que termine la vuelta de envío en curso, para que
+ * ningún mensaje quede registrado con una plantilla distinta de la que salió.
+ * Devuelve cuántas invitaciones quedaron con la nueva plantilla.
+ */
+function wa_contactos_cambiar_plantilla(PDO $db, array $plantilla): int
+{
+    $bloqueo = (int)$db->query("SELECT GET_LOCK('wa_cola', 20)")->fetchColumn() === 1;
+    try {
+        $db->prepare("UPDATE wa_contactos SET plantilla = :pl, idioma = :i, intentos = 0, error_detalle = NULL WHERE envio_estado = 'en_cola'")
+           ->execute(['pl' => $plantilla['nombre'], 'i' => $plantilla['idioma'] ?: 'es']);
+        return (int)$db->query("SELECT COUNT(*) FROM wa_contactos WHERE envio_estado = 'en_cola'")->fetchColumn();
+    } finally {
+        if ($bloqueo) $db->query("SELECT RELEASE_LOCK('wa_cola')");
+    }
 }
 
 /** Mensajes a contactos enviados hoy (cuentan para el tope diario). */

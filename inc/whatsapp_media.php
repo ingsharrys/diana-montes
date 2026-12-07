@@ -6,7 +6,8 @@
  *   Meta lo descarga de ahí en cada envío) y además se sube a Meta como ejemplo para
  *   la revisión (API de carga reanudable, con el id de la app).
  * - Una plantilla con imagen o video creada en WhatsApp Manager se trae con «Traer
- *   plantillas de Meta» y en la pestaña Plantillas se le sube el archivo que se enviará.
+ *   plantillas de Meta», que además baja la imagen o el video de ejemplo que tiene allá
+ *   y lo deja como el archivo que se envía. Se cambia en Plantillas o en Contactos (📎).
  * - En cada envío va el componente "header" con el enlace al archivo.
  */
 
@@ -48,26 +49,86 @@ function wa_media_guardar(array $f, string $formato): array
         return [null, null, null, 'El archivo pesa más de lo que deja subir el servidor (' . ini_get('upload_max_filesize') . '). Súbelo más liviano o aumenta el límite en cPanel.'];
     }
     if ($err !== UPLOAD_ERR_OK || !is_uploaded_file((string)($f['tmp_name'] ?? ''))) return [null, null, null, 'Elige ' . $tipo[3] . ' que va en el encabezado.'];
-    $mime = (new finfo(FILEINFO_MIME_TYPE))->file($f['tmp_name']);
+    return wa_media_almacenar((string)$f['tmp_name'], $formato, true);
+}
+
+/**
+ * Revisa un archivo (su tipo real, no la extensión, y su tamaño) y lo deja en uploads/wa
+ * con un nombre aleatorio. $subido: viene de un formulario; si no, se copia (el temporal
+ * lo borra quien llama). Devuelve [ruta, url, mime, error].
+ */
+function wa_media_almacenar(string $origen, string $formato, bool $subido): array
+{
+    $tipo = WA_MEDIA[$formato] ?? null;
+    if (!$tipo || !is_file($origen)) return [null, null, null, 'Tipo de encabezado no válido.'];
+    $mime = (new finfo(FILEINFO_MIME_TYPE))->file($origen);
     if ($mime === 'application/mp4') $mime = 'video/mp4';
     if (!isset($tipo[1][$mime])) return [null, null, null, $formato === 'IMAGE' ? 'La imagen debe ser JPG o PNG.' : 'El video debe ser MP4.'];
     if ($formato === 'VIDEO') {   // un MP4 de verdad empieza con la marca "ftyp"
-        $h = @fopen($f['tmp_name'], 'rb');
+        $h = @fopen($origen, 'rb');
         $cab = $h ? (string)fread($h, 12) : '';
         if ($h) fclose($h);
         if (strlen($cab) < 12 || substr($cab, 4, 4) !== 'ftyp') return [null, null, null, 'El archivo no es un MP4 válido.'];
     }
-    if ((int)$f['size'] > $tipo[2] * 1048576) return [null, null, null, 'WhatsApp acepta ' . $tipo[4] . ' de máximo ' . $tipo[2] . ' MB.'];
+    if ((int)filesize($origen) > $tipo[2] * 1048576) return [null, null, null, 'WhatsApp acepta ' . $tipo[4] . ' de máximo ' . $tipo[2] . ' MB.'];
     $dir = wa_media_dir();
     if (!is_dir($dir) && !@mkdir($dir, 0755, true) && !is_dir($dir)) return [null, null, null, 'No se pudo crear la carpeta uploads/wa en el servidor.'];
     if (!is_file($dir . '/.htaccess')) {
         @file_put_contents($dir . '/.htaccess', "Options -Indexes\n<FilesMatch \"\\.(php\\d?|phtml|phar)$\">\n  Require all denied\n</FilesMatch>\n");
     }
-    // Nombre aleatorio, nunca el que manda el navegador
+    // Nombre aleatorio, nunca el que trae el archivo
     $archivo = strtolower($formato) . '-' . bin2hex(random_bytes(12)) . '.' . $tipo[1][$mime];
-    if (!move_uploaded_file($f['tmp_name'], $dir . '/' . $archivo)) return [null, null, null, 'No se pudo guardar el archivo en uploads/wa.'];
+    $ok = $subido ? move_uploaded_file($origen, $dir . '/' . $archivo) : copy($origen, $dir . '/' . $archivo);
+    if (!$ok) return [null, null, null, 'No se pudo guardar el archivo en uploads/wa.'];
     @chmod($dir . '/' . $archivo, 0644);
     return [$dir . '/' . $archivo, wa_media_url($archivo), $mime, null];
+}
+
+/** ¿El enlace es de Meta? Solo de ahí se descargan ejemplos (o del servidor de la API configurada, para pruebas). */
+function wa_media_enlace_de_meta(string $url): bool
+{
+    $u = parse_url($url) ?: [];
+    $host = strtolower((string)($u['host'] ?? ''));
+    $esquema = strtolower((string)($u['scheme'] ?? ''));
+    if ($host === '' || !in_array($esquema, ['http', 'https'], true) || isset($u['user'])) return false;
+    $api = parse_url((string)wa_cfg('WA_API_BASE', 'https://graph.facebook.com')) ?: [];
+    if ($host === strtolower((string)($api['host'] ?? '')) && $esquema === strtolower((string)($api['scheme'] ?? ''))) return true;
+    return $esquema === 'https' && (bool)preg_match('/(^|\.)(whatsapp\.net|fbcdn\.net|fbsbx\.com|facebook\.com)$/', $host);
+}
+
+/**
+ * Descarga la imagen o el video de ejemplo que tiene una plantilla en Meta (la que se
+ * creó en WhatsApp Manager) y lo deja en uploads/wa para enviarlo. Devuelve [url, error].
+ */
+function wa_media_descargar(string $url, string $formato): array
+{
+    $tipo = WA_MEDIA[$formato] ?? null;
+    if (!$tipo || !wa_media_enlace_de_meta($url)) return [null, 'El ejemplo no viene de Meta.'];
+    $tmp = @tempnam(sys_get_temp_dir(), 'wa_');
+    $fh = $tmp ? @fopen($tmp, 'wb') : false;
+    if (!$fh) return [null, 'No se pudo crear un archivo temporal en el servidor.'];
+    $max = $tipo[2] * 1048576;
+    $bytes = 0;
+    $ch = curl_init($url);
+    curl_setopt_array($ch, [
+        CURLOPT_CONNECTTIMEOUT => 10,
+        CURLOPT_TIMEOUT        => 90,
+        CURLOPT_FOLLOWLOCATION => false,
+        CURLOPT_USERAGENT      => 'Mozilla/5.0',
+        CURLOPT_WRITEFUNCTION  => function ($ch, string $datos) use ($fh, &$bytes, $max): int {
+            $bytes += strlen($datos);
+            return $bytes > $max ? 0 : (int)fwrite($fh, $datos);   // devolver 0 corta la descarga
+        },
+    ]);
+    $ok = curl_exec($ch);
+    $http = (int)curl_getinfo($ch, CURLINFO_HTTP_CODE);
+    curl_close($ch);
+    fclose($fh);
+    if ($bytes > $max) { @unlink($tmp); return [null, 'El ejemplo pesa más de ' . $tipo[2] . ' MB.']; }
+    if ($ok === false || $http !== 200 || $bytes === 0) { @unlink($tmp); return [null, 'Meta no entregó el archivo de ejemplo' . ($http ? " (HTTP $http)" : '') . '.']; }
+    [, $propia, , $error] = wa_media_almacenar($tmp, $formato, false);
+    @unlink($tmp);
+    return [$propia, $error];
 }
 
 /** Borra un archivo de uploads/wa a partir de su enlace (si es nuestro). */

@@ -113,6 +113,7 @@ tr:hover td{background:#FBF9FF}
 
 .btn{border:none;border-radius:11px;padding:12px 18px;font-weight:700;font-size:13.5px;text-decoration:none;display:inline-block}
 .btn:active{transform:scale(.98)}
+.btn:disabled,.btn[disabled]{opacity:.45;cursor:not-allowed;transform:none;filter:grayscale(.3)}
 .btn-primary{background:var(--violeta);color:#fff}
 .btn-primary:hover{background:var(--violeta-osc)}
 .btn-gold{background:var(--rosa);color:#fff}

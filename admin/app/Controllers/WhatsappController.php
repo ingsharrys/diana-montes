@@ -149,10 +149,17 @@ class WhatsappController extends Controller
     public function sincronizar(): void
     {
         $this->accion('whatsapp/plantillas');
-        [$n, $error] = wa_sincronizar_plantillas(Database::conexion());
+        @set_time_limit(300);   // puede bajar imágenes o videos de ejemplo
+        [$n, $error, $archivos] = wa_sincronizar_plantillas(Database::conexion());
         if ($error) Session::flash('error', $error);
-        else Session::flash('ok', "Se trajeron $n plantillas de Meta.");
-        Auditoria::registrar('wa_plantillas_sincronizadas', $error ?: "$n plantillas");
+        else Session::flash('ok', "Se trajeron $n plantillas de Meta."
+            . ($archivos['traidos'] ? ' Se tomó de Meta la imagen o el video de: ' . implode(', ', $archivos['traidos']) . '.' : ''));
+        if ($archivos['fallidos']) {
+            $motivo = fn(string $v): string => mb_strtolower(mb_substr($v, 0, 1)) . rtrim(mb_substr($v, 1), '.');
+            Session::flash('error', 'No pude bajar de Meta la imagen o el video de ' . implode(' · ', array_map(fn($k, $v) => "$k ({$motivo((string)$v)})", array_keys($archivos['fallidos']), $archivos['fallidos']))
+                . '. Súbelo con el botón 📎 de esa plantilla.');
+        }
+        Auditoria::registrar('wa_plantillas_sincronizadas', $error ?: "$n plantillas" . ($archivos['traidos'] ? ' · archivos: ' . implode(', ', $archivos['traidos']) : ''));
         $this->redirigir('whatsapp/plantillas');
     }
 
@@ -246,23 +253,31 @@ class WhatsappController extends Controller
     /** POST whatsapp/mediaplantilla/{id}: sube o cambia la imagen o el video que se envía con esa plantilla. */
     public function mediaplantilla(string $id = '0'): void
     {
-        $this->accion('whatsapp/plantillas');
+        // Se sube desde Plantillas o desde Contactos (al elegir la plantilla para invitar)
+        $desdeContactos = ($_POST['volver'] ?? '') === 'contactos';
+        $volver = function () use ($desdeContactos, $id): void {
+            if (!$desdeContactos) $this->redirigir('whatsapp/plantillas');
+            Session::set('wa_pl_elegida', (int)$id);
+            $this->volverAInvitar();
+        };
+        $this->accion($desdeContactos ? 'whatsapp/contactos' : 'whatsapp/plantillas');
         $db = Database::conexion();
         $st = $db->prepare('SELECT * FROM wa_plantillas WHERE id = :id');
         $st->execute(['id' => (int)$id]);
         $p = $st->fetch(\PDO::FETCH_ASSOC);
         $media = $p ? wa_media_de_plantilla($p['extras'] ?? null) : null;
-        if (!$media) { Session::flash('error', 'Esa plantilla no lleva imagen ni video en el encabezado.'); $this->redirigir('whatsapp/plantillas'); }
+        if (!$media) { Session::flash('error', 'Esa plantilla no lleva imagen ni video en el encabezado.'); $volver(); }
         [, $url, , $error] = wa_media_guardar($_FILES['archivo'] ?? [], $media['formato']);
-        if ($error) { Session::flash('error', $error); $this->redirigir('whatsapp/plantillas'); }
+        if ($error) { Session::flash('error', $error); $volver(); }
         $x = json_decode((string)$p['extras'], true) ?: [];
         if (!empty($x['media']) && $x['media'] !== $url) wa_media_borrar($x['media']);
         $x['media'] = $url;
         $db->prepare('UPDATE wa_plantillas SET extras = :x WHERE id = :id')->execute(['x' => wa_extras_json($x), 'id' => (int)$id]);
         Auditoria::registrar('wa_plantilla_archivo', $p['nombre'] . ' · ' . WA_MEDIA[$media['formato']][0]);
         $art = WA_MEDIA[$media['formato']][3];   // "la imagen" / "el video"
-        Session::flash('ok', 'Listo: ' . $art . ' de «' . $p['nombre'] . '» es ' . strtok($art, ' ') . ' que llega en cada envío.');
-        $this->redirigir('whatsapp/plantillas');
+        Session::flash('ok', 'Listo: ' . $art . ' de «' . $p['nombre'] . '» es ' . strtok($art, ' ') . ' que llega en cada envío'
+            . ' (también a lo que ya está en cola con esta plantilla).');
+        $volver();
     }
 
     /** Crea en Meta, de una vez, todas las plantillas que faltan (incluida la del código de la app). */
@@ -484,7 +499,10 @@ class WhatsappController extends Controller
                 'resumen'    => wa_contactos_resumen($db),
                 'listas'     => $db->query("SELECT lista, COUNT(*) AS total, SUM(envio_estado = 'pendiente' AND baja_at IS NULL AND simpatizante_id IS NULL) AS por_enviar
                                             FROM wa_contactos GROUP BY lista ORDER BY MIN(created_at) DESC")->fetchAll(\PDO::FETCH_ASSOC),
-                'plantillas' => wa_contactos_plantillas($db),
+                'plantillas' => wa_contactos_plantillas($db, true),   // con las que aún no tienen su imagen o video
+                'ocultas'    => wa_contactos_plantillas_ocultas($db),
+                'colaPl'     => wa_contactos_cola_plantillas($db),
+                'elegida'    => (int)Session::get('wa_pl_elegida'),
                 'lista'      => $st->fetchAll(\PDO::FETCH_ASSOC),
                 'q' => $q, 'estado' => $estado,
                 'cupo'       => (new WhatsApp())->cupoHoy(),
@@ -495,8 +513,34 @@ class WhatsappController extends Controller
             ];
             Session::set('wa_importe', null);
             Session::set('wa_contacto_borrador', null);
+            Session::set('wa_pl_elegida', null);
         }
         $this->vista('whatsapp/contactos', $datos);
+    }
+
+    /** Plantilla elegida en el formulario de Contactos (o null), recordándola para volver a mostrarla. */
+    private function plantillaContactos(\PDO $db): ?array
+    {
+        $id = (int)($_POST['plantilla_id'] ?? 0);
+        Session::set('wa_pl_elegida', $id);
+        foreach (wa_contactos_plantillas($db, true) as $p) if ((int)$p['id'] === $id) return $p;
+        Session::flash('error', 'Elige una plantilla aprobada que solo use el nombre o el barrio.');
+        return null;
+    }
+
+    /** Aviso si a la plantilla le falta la imagen o el video (null si está lista para enviar). */
+    private function faltaArchivo(array $p): ?string
+    {
+        if (empty($p['falta_archivo'])) return null;
+        $video = (wa_media_de_plantilla($p['extras'] ?? null)['formato'] ?? '') === 'VIDEO';
+        return 'A «' . $p['nombre'] . '» le falta ' . ($video ? 'el video: súbelo' : 'la imagen: súbela') . ' con el botón 📎 que sale debajo de la plantilla.';
+    }
+
+    /** Vuelve a Contactos, al formulario de invitar. */
+    private function volverAInvitar(): void
+    {
+        header('Location: ' . url('whatsapp/contactos') . '#invitar');
+        exit;
     }
 
     /** POST: sube un Excel (.xlsx) o CSV con contactos. */
@@ -529,9 +573,9 @@ class WhatsappController extends Controller
     {
         $this->accion('whatsapp/contactos');
         $db = Database::conexion();
-        $plantilla = null;
-        foreach (wa_contactos_plantillas($db) as $p) if ((int)$p['id'] === (int)($_POST['plantilla_id'] ?? 0)) $plantilla = $p;
-        if (!$plantilla) { Session::flash('error', 'Elige una plantilla aprobada que solo use el nombre o el barrio.'); $this->redirigir('whatsapp/contactos'); }
+        $plantilla = $this->plantillaContactos($db);
+        if (!$plantilla) $this->volverAInvitar();
+        if ($falta = $this->faltaArchivo($plantilla)) { Session::flash('error', $falta); $this->volverAInvitar(); }
         $filtros = ['lista' => (string)($_POST['lista'] ?? ''), 'zona_tipo' => (string)($_POST['zona_tipo'] ?? '')];
         $max = max(1, min(50000, (int)($_POST['cantidad'] ?? 200)));
         $n = wa_contactos_encolar($db, $plantilla, $filtros, $max);
@@ -580,6 +624,24 @@ class WhatsappController extends Controller
         Auditoria::registrar('wa_contactos_cancelados', "$n invitaciones sacadas de la cola");
         Session::flash('ok', num($n) . ' invitaciones salieron de la cola: no se enviarán.');
         $this->redirigir('whatsapp/contactos');
+    }
+
+    /** POST: cambia la plantilla de las invitaciones en cola; las que faltan salen con la nueva. */
+    public function cambiarplantillacola(): void
+    {
+        $this->accion('whatsapp/contactos');
+        $db = Database::conexion();
+        $plantilla = $this->plantillaContactos($db);
+        if (!$plantilla) $this->volverAInvitar();
+        if ($falta = $this->faltaArchivo($plantilla)) { Session::flash('error', $falta); $this->volverAInvitar(); }
+        $n = wa_contactos_cambiar_plantilla($db, $plantilla);
+        if (!$n) { Session::flash('error', 'No hay invitaciones en cola: ya salieron todas o se cancelaron.'); $this->volverAInvitar(); }
+        Auditoria::registrar('wa_contactos_cola_plantilla', num($n) . ' en cola → ' . $plantilla['nombre']);
+        $md = wa_media_de_plantilla($plantilla['extras'] ?? null);
+        $con = $md ? ($md['formato'] === 'VIDEO' ? ', con su video' : ', con su imagen') : '';
+        Session::flash('ok', ($n === 1 ? 'Listo: la invitación que falta saldrá' : 'Listo: las ' . num($n) . ' invitaciones que faltan saldrán')
+            . ' con «' . $plantilla['nombre'] . '»' . $con . ', al mismo ritmo. Las que ya salieron no cambian.');
+        $this->volverAInvitar();
     }
 
     /* ================= Envíos masivos ================= */
