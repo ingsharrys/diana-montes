@@ -276,7 +276,7 @@ function wa_contactos_plantillas(PDO $db): array
     $todas = $db->query("SELECT * FROM wa_plantillas WHERE estado_meta = 'APPROVED' AND compatible = 1 ORDER BY nombre")->fetchAll(PDO::FETCH_ASSOC);
     return array_values(array_filter($todas, function ($p) {
         $campos = array_filter(explode(',', (string)$p['variables']));
-        return count($campos) === (int)$p['num_variables'] && !array_diff($campos, WA_CONTACTO_VARIABLES);
+        return count($campos) === (int)$p['num_variables'] && !array_diff($campos, WA_CONTACTO_VARIABLES) && wa_plantilla_con_archivo($p);
     }));
 }
 
@@ -352,7 +352,7 @@ function wa_contactos_procesar(PDO $db, int $max = 50): array
         if ($cupo === 0) { $r['detenido'] = 'Se alcanzó el tope diario de envíos.'; return $r; }
 
         $lote = $db->query(
-            "SELECT c.*, z.nombre AS zona_nombre, p.variables
+            "SELECT c.*, z.nombre AS zona_nombre, p.variables, p.extras AS pl_extras
              FROM wa_contactos c
              LEFT JOIN zonas z ON z.id = c.zona_id
              LEFT JOIN wa_plantillas p ON p.nombre = c.plantilla AND p.idioma = c.idioma
@@ -369,7 +369,7 @@ function wa_contactos_procesar(PDO $db, int $max = 50): array
                 $db->prepare("UPDATE wa_contactos SET envio_estado = 'pendiente' WHERE id = :id")->execute(['id' => $c['id']]);
                 $r['omitidos']++; continue;
             }
-            $res = wa_enviar_plantilla($c['telefono'], $c['plantilla'], $c['idioma'] ?: 'es', wa_contactos_valores($db, $c, (string)$c['variables']));
+            $res = wa_enviar_plantilla($c['telefono'], $c['plantilla'], $c['idioma'] ?: 'es', wa_contactos_valores($db, $c, (string)$c['variables']), wa_media_de_plantilla($c['pl_extras']));
             if ($res['ok']) {
                 $db->prepare("UPDATE wa_contactos SET envio_estado = 'enviado', wamid = :w, enviado_at = NOW(), intentos = intentos + 1, error_detalle = NULL WHERE id = :id")
                    ->execute(['w' => $res['wamid'], 'id' => $c['id']]);

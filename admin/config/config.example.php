@@ -84,6 +84,8 @@ define('WA_WABA_ID',         '');   // Cuenta de WhatsApp Business (para traer p
 define('WA_TOKEN',           '');   // Token PERMANENTE de un usuario del sistema
 define('WA_APP_SECRET',      '');   // Clave secreta de la app (valida la firma del webhook)
 define('WA_VERIFY_TOKEN',    '');   // Frase que inventas y pegas también en Meta
+// define('WA_APP_ID', '');      // Id de la app (developers.facebook.com). Solo para crear plantillas con imagen o video;
+                                    // si no está, la plataforma lo averigua con el token.
 // App móvil: plantilla de autenticación para el código de acceso (se crea desde Admin › WhatsApp › Plantillas)
 // define('WA_PLANTILLA_OTP', 'codigo_acceso');
 // define('WA_PLANTILLA_OTP_IDIOMA', 'es');

@@ -111,7 +111,8 @@ class WhatsappController extends Controller
             $p = $plantillaId ? $wa->plantilla($plantillaId) : null;
             $problema = match (true) {
                 !$p                                 => 'Elige una plantilla antes de activar la ocasión.',
-                !$p['compatible']                   => 'Esa plantilla usa encabezado multimedia, botones dinámicos o variables con nombre: no se puede enviar automáticamente.',
+                !$p['compatible']                   => 'Esa plantilla usa un documento o ubicación en el encabezado, botones dinámicos o variables con nombre: no se puede enviar automáticamente.',
+                !wa_plantilla_con_archivo($p)       => 'Esa plantilla lleva imagen o video: sube el archivo en la pestaña Plantillas antes de activarla.',
                 $p['estado_meta'] !== null && $p['estado_meta'] !== 'APPROVED' => 'Meta aún no aprueba esa plantilla (estado: ' . $p['estado_meta'] . ').',
                 count(array_filter(explode(',', (string)$p['variables']))) !== (int)$p['num_variables'] => 'Asigna primero qué dato va en cada variable de la plantilla (pestaña Plantillas).',
                 default                             => null,
@@ -209,12 +210,27 @@ class WhatsappController extends Controller
             $botones[] = ['tipo' => (string)$tipo, 'texto' => (string)($_POST['boton_texto'][$i] ?? ''), 'valor' => (string)($_POST['boton_valor'][$i] ?? '')];
         }
         $extras = ['encabezado' => (string)($_POST['encabezado'] ?? ''), 'pie' => (string)($_POST['pie'] ?? ''), 'botones' => $botones];
+        $borrador = ['nombre' => $nombre, 'categoria' => $categoria, 'idioma' => $idioma, 'cuerpo' => $cuerpo, 'campos' => $campos] + $extras;
+
+        // Encabezado con imagen o video: el archivo se guarda (se enviará desde aquí) y va a Meta como ejemplo
+        $media = null;
+        $tipoCab = (string)($_POST['encabezado_tipo'] ?? '');
+        if (isset(WA_MEDIA[$tipoCab])) {
+            [$ruta, $urlArchivo, $mime, $error] = wa_media_guardar($_FILES['encabezado_archivo'] ?? [], $tipoCab);
+            if ($error) {
+                Session::flash('error', $error);
+                Session::set('wa_borrador', $borrador + ['encabezado_tipo' => $tipoCab]);
+                $this->redirigir('whatsapp/plantillas');
+            }
+            $media = ['formato' => $tipoCab, 'ruta' => $ruta, 'url' => $urlArchivo, 'mime' => $mime];
+        }
 
         // Las sugeridas pueden traer un botón con enlace personal ({{1}}), que solo usan los envíos automáticos
-        $r = wa_crear_plantilla($db, $nombre, $idioma, $categoria, $cuerpo, $campos, $extras, (bool)$sugerida);
+        $r = wa_crear_plantilla($db, $nombre, $idioma, $categoria, $cuerpo, $campos, $extras, (bool)$sugerida, $media);
+        if (!$r['ok'] && $media) wa_media_borrar($media['url']);
         if (!$r['ok']) {
             Session::flash('error', $r['msg']);
-            Session::set('wa_borrador', ['nombre' => $nombre, 'categoria' => $categoria, 'idioma' => $idioma, 'cuerpo' => $cuerpo, 'campos' => $campos] + $extras);
+            Session::set('wa_borrador', $borrador + ['encabezado_tipo' => $tipoCab]);
             $this->redirigir('whatsapp/plantillas');
         }
         $vinculadas = $sugerida ? wa_vincular_ocasiones($db, $nombre, $idioma, $sugerida[1]) : 0;
@@ -224,6 +240,28 @@ class WhatsappController extends Controller
             . ' como ' . strtoupper($cat) . ($r['categoria'] !== $categoria ? ' (Meta la cambió de ' . (WA_CATEGORIAS[$categoria] ?? $categoria) . ')' : '') . '.'
             . ($vinculadas ? " Ya quedó asignada a $vinculadas ocasión" . ($vinculadas === 1 ? '' : 'es') . '; actívala cuando esté aprobada.' : '')
             . ' Pulsa "Traer plantillas de Meta" en unos minutos para ver si la aprobaron.');
+        $this->redirigir('whatsapp/plantillas');
+    }
+
+    /** POST whatsapp/mediaplantilla/{id}: sube o cambia la imagen o el video que se envía con esa plantilla. */
+    public function mediaplantilla(string $id = '0'): void
+    {
+        $this->accion('whatsapp/plantillas');
+        $db = Database::conexion();
+        $st = $db->prepare('SELECT * FROM wa_plantillas WHERE id = :id');
+        $st->execute(['id' => (int)$id]);
+        $p = $st->fetch(\PDO::FETCH_ASSOC);
+        $media = $p ? wa_media_de_plantilla($p['extras'] ?? null) : null;
+        if (!$media) { Session::flash('error', 'Esa plantilla no lleva imagen ni video en el encabezado.'); $this->redirigir('whatsapp/plantillas'); }
+        [, $url, , $error] = wa_media_guardar($_FILES['archivo'] ?? [], $media['formato']);
+        if ($error) { Session::flash('error', $error); $this->redirigir('whatsapp/plantillas'); }
+        $x = json_decode((string)$p['extras'], true) ?: [];
+        if (!empty($x['media']) && $x['media'] !== $url) wa_media_borrar($x['media']);
+        $x['media'] = $url;
+        $db->prepare('UPDATE wa_plantillas SET extras = :x WHERE id = :id')->execute(['x' => wa_extras_json($x), 'id' => (int)$id]);
+        Auditoria::registrar('wa_plantilla_archivo', $p['nombre'] . ' · ' . WA_MEDIA[$media['formato']][0]);
+        $art = WA_MEDIA[$media['formato']][3];   // "la imagen" / "el video"
+        Session::flash('ok', 'Listo: ' . $art . ' de «' . $p['nombre'] . '» es ' . strtok($art, ' ') . ' que llega en cada envío.');
         $this->redirigir('whatsapp/plantillas');
     }
 
@@ -307,7 +345,7 @@ class WhatsappController extends Controller
         // Datos reales de ese celular (en la red o en los contactos); el nombre escrito manda.
         // Si no hay nombre, la variable va en blanco: nunca se inventa uno.
         $valores = wa_valores_prueba(Database::conexion(), $tel, (string)$p['variables'], normalizar_nombre((string)($_POST['nombre_prueba'] ?? '')));
-        $r = wa_enviar_plantilla($tel, $p['nombre'], $p['idioma'], array_pad($valores, (int)$p['num_variables'], ''));
+        $r = wa_enviar_plantilla($tel, $p['nombre'], $p['idioma'], array_pad($valores, (int)$p['num_variables'], ''), wa_media_de_plantilla($p['extras'] ?? null));
         Auditoria::registrar('wa_prueba', $p['nombre'] . ' a ' . enmascarar($tel) . ' · ' . ($r['ok'] ? 'ok' : $r['codigo']));
         Session::flash($r['ok'] ? 'ok' : 'error', $r['ok']
             ? 'Prueba enviada a ' . enmascarar($tel) . '. Revisa ese WhatsApp.'

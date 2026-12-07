@@ -42,6 +42,7 @@ require_once __DIR__ . '/whatsapp_campanas.php';
 require_once __DIR__ . '/conversemos.php';
 require_once __DIR__ . '/whatsapp_contactos.php';
 require_once __DIR__ . '/whatsapp_fechas.php';
+require_once __DIR__ . '/whatsapp_media.php';
 
 /** Dirección pública del sitio (para los enlaces que van en los mensajes). */
 function wa_sitio(): string
@@ -260,7 +261,7 @@ function wa_plantilla_por_nombre(PDO $db, string $nombre, string $idioma = ''): 
 /** El mensaje armado con los datos de la persona: cuerpo, encabezado, pie y botones (una variable sin dato va en blanco). */
 function wa_mensaje_render(?array $tpl, array $valores): array
 {
-    if (!$tpl) return ['texto' => '', 'encabezado' => '', 'pie' => '', 'botones' => []];
+    if (!$tpl) return ['texto' => '', 'encabezado' => '', 'pie' => '', 'botones' => [], 'media' => null];
     $x = json_decode((string)($tpl['extras'] ?? ''), true) ?: [];
     $texto = preg_replace_callback('/\{\{\s*(\d+)\s*\}\}/', fn($m) => wa_limpiar_parametro((string)($valores[(int)$m[1] - 1] ?? ''), ''), (string)$tpl['cuerpo']);
     return [
@@ -268,6 +269,7 @@ function wa_mensaje_render(?array $tpl, array $valores): array
         'encabezado' => (string)($x['encabezado'] ?? ''),
         'pie'        => (string)($x['pie'] ?? ''),
         'botones'    => array_values(array_map(fn($b) => ['tipo' => (string)($b['tipo'] ?? ''), 'texto' => (string)($b['texto'] ?? '')], (array)($x['botones'] ?? []))),
+        'media'      => wa_media_de_plantilla($x),
     ];
 }
 
@@ -519,16 +521,24 @@ function wa_limpiar_parametro(string $texto, string $vacio = WA_VACIO): string
 /**
  * Envía una plantilla. Devuelve ['ok', 'wamid', 'codigo', 'detalle', 'reintentar', 'credenciales'].
  */
-function wa_enviar_plantilla(string $telefono, string $plantilla, string $idioma, array $parametros, string $vacio = WA_VACIO): array
+function wa_enviar_plantilla(string $telefono, string $plantilla, string $idioma, array $parametros, ?array $media = null, string $vacio = WA_VACIO): array
 {
+    // Con imagen o video en el encabezado: sin el archivo, Meta la rechazaría
+    if ($media && empty($media['link'])) {
+        return ['ok' => false, 'wamid' => null, 'codigo' => 'archivo', 'detalle' => 'Falta la imagen o el video de la plantilla: súbelo en WhatsApp › Plantillas.',
+                'reintentar' => false, 'credenciales' => false];
+    }
     $textos = array_map(fn($v) => wa_limpiar_parametro((string)$v, $vacio), array_values($parametros));
     $tpl = ['name' => $plantilla, 'language' => ['code' => $idioma]];
-    if ($textos) {
-        $tpl['components'] = [[
-            'type' => 'body',
-            'parameters' => array_map(fn($t) => ['type' => 'text', 'text' => $t], $textos),
-        ]];
+    $componentes = [];
+    if ($media) {
+        $t = strtolower($media['formato']);   // image | video
+        $componentes[] = ['type' => 'header', 'parameters' => [['type' => $t, $t => ['link' => $media['link']]]]];
     }
+    if ($textos) {
+        $componentes[] = ['type' => 'body', 'parameters' => array_map(fn($t) => ['type' => 'text', 'text' => $t], $textos)];
+    }
+    if ($componentes) $tpl['components'] = $componentes;
     $r = wa_resultado(wa_api('POST', wa_cfg('WA_PHONE_NUMBER_ID') . '/messages', [
         'messaging_product' => 'whatsapp',
         'to'                => '57' . $telefono,
@@ -538,7 +548,7 @@ function wa_enviar_plantilla(string $telefono, string $plantilla, string $idioma
     // Si Meta no aceptó una variable en blanco, se intenta una vez con el blanco de respaldo
     if (!$r['ok'] && $vacio === WA_VACIO && in_array(WA_VACIO, $textos, true)
         && in_array($r['codigo'], ['100', '131008', '131009', '132018'], true)) {
-        return wa_enviar_plantilla($telefono, $plantilla, $idioma, $parametros, WA_VACIO_RESPALDO);
+        return wa_enviar_plantilla($telefono, $plantilla, $idioma, $parametros, $media, WA_VACIO_RESPALDO);
     }
     return $r;
 }
@@ -690,7 +700,7 @@ function wa_procesar_cola(PDO $db, int $max = 50): array
         $lote = $db->query(
             "SELECT m.id, m.clave, m.intentos, s.nombre, s.telefono, s.token_panel, s.codigo_promotor, s.wa_baja_at,
                     pr.nombre AS profesion, z.nombre AS zona, u.nombre AS lider, pv.nombre AS puesto, s.mesa,
-                    pl.nombre AS plantilla, pl.idioma, pl.variables
+                    pl.nombre AS plantilla, pl.idioma, pl.variables, pl.extras AS pl_extras
              FROM wa_mensajes m
              JOIN simpatizantes s     ON s.id = m.simpatizante_id
              JOIN wa_ocasiones o      ON o.id = m.ocasion_id
@@ -716,7 +726,7 @@ function wa_procesar_cola(PDO $db, int $max = 50): array
                 $r['omitidos']++;
                 continue;
             }
-            $res = wa_enviar_plantilla($m['telefono'], $m['plantilla'], $m['idioma'] ?: 'es', wa_valores($db, $m, $m['variables']));
+            $res = wa_enviar_plantilla($m['telefono'], $m['plantilla'], $m['idioma'] ?: 'es', wa_valores($db, $m, $m['variables']), wa_media_de_plantilla($m['pl_extras']));
             if ($res['ok']) {
                 $ok->execute(['w' => $res['wamid'], 't' => $m['telefono'], 'p' => $m['plantilla'], 'id' => $m['id']]);
                 $r['enviados']++;
@@ -918,6 +928,7 @@ function wa_sincronizar_plantillas(PDO $db): array
     $conExtras = esquema_tiene($db, 'wa_plantillas', 'extras');
     $detalle = $db->prepare('UPDATE wa_plantillas SET ' . implode(', ', array_filter([$conMotivo ? 'motivo_rechazo = :m' : null, $conExtras ? 'extras = :x' : null]))
                             . ' WHERE nombre = :n AND idioma = :i');
+    $previo = $conExtras ? $db->prepare('SELECT extras FROM wa_plantillas WHERE nombre = :n AND idioma = :i') : null;
     for ($pagina = 0; $ruta && $pagina < 20; $pagina++) {
         [$http, $j] = wa_api('GET', $ruta);
         if ($http !== 200) return [$n, 'Meta respondió: ' . ($j['error']['message'] ?? "HTTP $http")];
@@ -925,8 +936,17 @@ function wa_sincronizar_plantillas(PDO $db): array
             $cuerpo = ''; $compatible = true; $extras = ['encabezado' => '', 'pie' => '', 'botones' => []];
             foreach ($t['components'] ?? [] as $c) {
                 if ($c['type'] === 'BODY') $cuerpo = $c['text'] ?? '';
-                if ($c['type'] === 'HEADER' && (($c['format'] ?? 'TEXT') !== 'TEXT' || str_contains($c['text'] ?? '', '{{'))) $compatible = false;
-                if ($c['type'] === 'HEADER' && ($c['format'] ?? 'TEXT') === 'TEXT') $extras['encabezado'] = (string)($c['text'] ?? '');
+                if ($c['type'] === 'HEADER') {
+                    $fmt = $c['format'] ?? 'TEXT';
+                    if ($fmt === 'TEXT') {
+                        if (str_contains($c['text'] ?? '', '{{')) $compatible = false;
+                        else $extras['encabezado'] = (string)($c['text'] ?? '');
+                    } elseif (isset(WA_MEDIA[$fmt])) {
+                        $extras['formato'] = $fmt;   // imagen o video: el archivo que se envía se sube en Plantillas
+                    } else {
+                        $compatible = false;         // documento o ubicación: no soportados
+                    }
+                }
                 if ($c['type'] === 'FOOTER') $extras['pie'] = (string)($c['text'] ?? '');
                 if ($c['type'] === 'BUTTONS') foreach ($c['buttons'] ?? [] as $b) {
                     if (str_contains($b['url'] ?? '', '{{')) $compatible = false;
@@ -943,7 +963,13 @@ function wa_sincronizar_plantillas(PDO $db): array
                 $q = ['n' => $t['name'], 'i' => $t['language']];
                 $motivo = (string)($t['rejected_reason'] ?? '');
                 if ($conMotivo) $q['m'] = ($t['status'] ?? '') === 'REJECTED' && $motivo !== '' && $motivo !== 'NONE' ? mb_substr($motivo, 0, 255) : null;
-                if ($conExtras) $q['x'] = wa_extras_json($extras);
+                if ($conExtras) {
+                    // El archivo que ya se había subido para esta plantilla se conserva
+                    $previo->execute(['n' => $t['name'], 'i' => $t['language']]);
+                    $antes = json_decode((string)$previo->fetchColumn(), true) ?: [];
+                    if (!empty($extras['formato']) && ($antes['formato'] ?? '') === $extras['formato'] && !empty($antes['media'])) $extras['media'] = $antes['media'];
+                    $q['x'] = wa_extras_json($extras);
+                }
                 $detalle->execute($q);
             }
             $n++;
@@ -1161,7 +1187,7 @@ function wa_componentes_extras(array $x): array
  * $extras = encabezado, pie y botones opcionales (ver wa_extras_plantilla).
  * Devuelve ['ok' => bool, 'msg' => string, 'estado' => ?string, 'categoria' => ?string].
  */
-function wa_crear_plantilla(PDO $db, string $nombre, string $idioma, string $categoria, string $cuerpo, array $campos, array $extras = [], bool $enlaceDinamico = false): array
+function wa_crear_plantilla(PDO $db, string $nombre, string $idioma, string $categoria, string $cuerpo, array $campos, array $extras = [], bool $enlaceDinamico = false, ?array $media = null): array
 {
     if (!wa_cfg('WA_WABA_ID') || !wa_cfg('WA_TOKEN')) return ['ok' => false, 'msg' => 'Faltan WA_WABA_ID y WA_TOKEN en config.php.'];
     if (!isset(WA_CATEGORIAS[$categoria]) || $categoria === 'AUTHENTICATION') return ['ok' => false, 'msg' => 'Elige la categoría: servicio o marketing.'];
@@ -1176,8 +1202,18 @@ function wa_crear_plantilla(PDO $db, string $nombre, string $idioma, string $cat
 
     $cuerpoMeta = ['type' => 'BODY', 'text' => $cuerpo];
     if ($campos) $cuerpoMeta['example'] = ['body_text' => [array_map(fn($c) => WA_EJEMPLOS[$c] ?? 'Ejemplo', $campos)]];
+    $encabezado = array_filter(wa_componentes_extras($extras), fn($c) => $c['type'] === 'HEADER');
+    if ($media) {
+        // Imagen o video: Meta pide el archivo de ejemplo para revisarla (el mismo que se va a enviar)
+        [$handle, $error] = wa_meta_subir_ejemplo($db, $media['ruta'], $media['mime']);
+        if ($error) return ['ok' => false, 'msg' => $error];
+        $encabezado = [['type' => 'HEADER', 'format' => $media['formato'], 'example' => ['header_handle' => [$handle]]]];
+        $extras['encabezado'] = '';
+        $extras['formato'] = $media['formato'];
+        $extras['media'] = $media['url'];
+    }
     $componentes = array_merge(
-        array_filter(wa_componentes_extras($extras), fn($c) => $c['type'] === 'HEADER'),
+        $encabezado,
         [$cuerpoMeta],
         array_filter(wa_componentes_extras($extras), fn($c) => $c['type'] !== 'HEADER')
     );
@@ -1207,7 +1243,8 @@ function wa_crear_plantilla(PDO $db, string $nombre, string $idioma, string $cat
 /** Encabezado, pie y botones en JSON (null si no hay). */
 function wa_extras_json(array $x): ?string
 {
-    return (($x['encabezado'] ?? '') === '' && ($x['pie'] ?? '') === '' && empty($x['botones'])) ? null : json_encode($x, JSON_UNESCAPED_UNICODE);
+    return (($x['encabezado'] ?? '') === '' && ($x['pie'] ?? '') === '' && empty($x['botones']) && empty($x['formato']) && empty($x['media']))
+        ? null : json_encode($x, JSON_UNESCAPED_UNICODE);
 }
 
 /**
