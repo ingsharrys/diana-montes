@@ -32,7 +32,7 @@ $minutos = $ultima ? (int)$cron[0]['hace_min'] : null;
 
 <section class="card" style="margin-top:14px">
   <h3>Próximos saludos automáticos <span class="tag tag-grey small">14 días</span></h3>
-  <p class="muted small" style="margin-bottom:10px">Cumpleaños, días de cada profesión y fechas especiales. Se encolan el mismo día desde las 9 a. m. y salen de 7 a. m. a 9 p. m., sin pasar del tope diario.
+  <p class="muted small" style="margin-bottom:10px">Cumpleaños, días de cada profesión y fechas especiales. Se encolan el mismo día desde las <?= e(wa_hora_texto((int)wa_cfg('WA_HORA_ENVIO', 9))) ?>; <?= e(lcfirst(wa_ritmo_texto(\Core\Database::conexion()))) ?>.
     Las fechas especiales se configuran en <a href="<?= e(url('fechas')) ?>">Fechas</a>; las demás, en <a href="<?= e(url('whatsapp/ocasiones')) ?>">Ocasiones</a>.</p>
   <div class="tbl-wrap">
   <table class="cola">

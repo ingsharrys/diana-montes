@@ -171,7 +171,7 @@ foreach ($plantillas as $p) {
       </div>
       <label class="field" id="campoFecha" style="margin-top:10px;max-width:280px;<?= ($v['cuando'] ?? '') === 'programar' ? '' : 'display:none' ?>"><span>Fecha y hora</span>
         <input type="datetime-local" name="programada_para" value="<?= e($v['programada_para'] ?? '') ?>" min="<?= date('Y-m-d\TH:i') ?>"></label>
-      <p class="muted small nota">Los mensajes salen entre las 7 a. m. y las <?= (int)wa_cfg('WA_HORA_FIN', 21) - 12 ?> p. m., hasta <?= num($cupo['tope']) ?> por día. Los saludos y avisos del día salen primero.</p>
+      <p class="muted small nota"><?= e(wa_ritmo_texto(\Core\Database::conexion())) ?>. Los saludos y avisos del día salen primero.</p>
     </section>
   </div>
 

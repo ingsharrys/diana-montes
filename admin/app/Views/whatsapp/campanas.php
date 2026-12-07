@@ -17,7 +17,7 @@ $diasCola = $cupo['tope'] ? (int)ceil($cupo['pendientes'] / $cupo['tope']) : 0;
 
 <div class="grid g4" style="margin-top:14px">
   <section class="card kpi"><span class="lbl">Tope diario de envíos</span><div class="kpi-num"><?= num($cupo['tope']) ?></div>
-    <span class="muted small">Configurable con WA_LIMITE_DIARIO</span></section>
+    <span class="muted small"><?= $esDireccion ? '<a href="' . url('whatsapp/configuracion') . '#ritmo">Cambiar el ritmo de envío</a>' : 'Lo fija la dirección' ?></span></section>
   <section class="card kpi green"><span class="lbl">Enviados hoy</span><div class="kpi-num"><?= num($cupo['enviados_hoy']) ?></div>
     <span class="muted small">Quedan <?= num($cupo['disponible']) ?> por hoy</span></section>
   <section class="card kpi gold"><span class="lbl">En cola</span><div class="kpi-num"><?= num($cupo['pendientes']) ?></div>

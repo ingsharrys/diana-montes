@@ -255,7 +255,7 @@ class WhatsApp extends Model
         // Un solo tope diario: mensajes a la red + invitaciones a contactos
         $hoy = (int)($this->consultarUno('SELECT COUNT(*) c FROM wa_mensajes WHERE enviado_at >= CURDATE()')['c'] ?? 0) + wa_contactos_enviados_hoy($this->db);
         $pendientes = (int)($this->consultarUno("SELECT COUNT(*) c FROM wa_mensajes WHERE estado = 'pendiente'")['c'] ?? 0);
-        $tope = (int)wa_cfg('WA_LIMITE_DIARIO', 250);
+        $tope = wa_ritmo($this->db)['tope'];
         return ['tope' => $tope, 'enviados_hoy' => $hoy, 'disponible' => max(0, $tope - $hoy), 'pendientes' => $pendientes];
     }
 }

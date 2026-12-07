@@ -67,9 +67,12 @@ class WhatsappController extends Controller
     public function configuracion(): void
     {
         Auth::requerirRol('direccion');
+        $db = Database::conexion();
         $this->vista('whatsapp/configuracion', $this->comun('configuracion', 'WhatsApp · Configuración') + [
+            'ritmo'    => wa_ritmo($db),
+            'cupo'     => (new WhatsApp())->disponible() ? (new WhatsApp())->cupoHoy() : null,
             'webhook'  => APP_URL . '/whatsapp-webhook.php',
-            'cron'     => '*/5 * * * * ' . (PHP_BINDIR ? PHP_BINDIR . '/php' : 'php') . ' ' . realpath(__DIR__ . '/../../cron/whatsapp.php')
+            'cron'     => '* * * * * ' . (PHP_BINDIR ? PHP_BINDIR . '/php' : 'php') . ' ' . realpath(__DIR__ . '/../../cron/whatsapp.php')
                           . ' >> ' . dirname(realpath(__DIR__ . '/../../..') ?: '/') . '/logs/whatsapp.log 2>&1',
             'conexion' => Session::get('wa_conexion'),
         ]);
@@ -496,8 +499,8 @@ class WhatsappController extends Controller
         Auditoria::registrar('wa_contactos_invitados', $plantilla['nombre'] . " · $n en cola" . ($filtros['lista'] ? ' · lista ' . $filtros['lista'] : ''));
         $cupo = (new WhatsApp())->cupoHoy();
         Session::flash($n ? 'ok' : 'error', $n
-            ? num($n) . ' invitaciones en cola con "' . $plantilla['nombre'] . '". Salen solas entre 7 a. m. y 9 p. m., sin pasar del tope diario ('
-              . num($cupo['tope']) . '; hoy quedan ' . num($cupo['disponible']) . ').'
+            ? num($n) . ' invitaciones en cola con "' . $plantilla['nombre'] . '". ' . wa_ritmo_texto($db)
+              . ' (hoy quedan ' . num($cupo['disponible']) . '). El ritmo se cambia en Configuración.'
             : 'No hay contactos por invitar con esos filtros.');
         $this->redirigir('whatsapp/contactos');
     }
@@ -640,7 +643,7 @@ class WhatsappController extends Controller
         ]);
         $encolados = $programada ? 0 : wa_campana_lanzar($db, $id);
         Auditoria::registrar('wa_campana_creada', "#$id $nombre · " . ($programada ? "programada $programada" : "$encolados en cola") . ' · ' . wa_campana_resumen($db, $f));
-        $dias = (int)ceil(max(1, $conteo['recibiran']) / max(1, (int)wa_cfg('WA_LIMITE_DIARIO', 250)));
+        $dias = (int)ceil(max(1, $conteo['recibiran']) / max(1, wa_ritmo($db)['tope']));
         Session::flash('ok', $programada
             ? 'Envío programado para el ' . date('d/m/Y \a \l\a\s g:i a', strtotime($programada)) . ' (' . number_format($conteo['recibiran'], 0, ',', '.') . ' personas).'
             : number_format($encolados, 0, ',', '.') . ' mensajes en cola. Salen en los próximos minutos'
@@ -674,6 +677,30 @@ class WhatsappController extends Controller
      * Comprueba la conexión con Meta: la cuenta (números con su identificador y
      * si la app está suscrita) y el número configurado (calidad y límite).
      */
+    /** POST whatsapp/guardarritmo: tope diario, mensajes por minuto y horario de envío. */
+    public function guardarritmo(): void
+    {
+        $this->accion('whatsapp/configuracion');
+        $db = Database::conexion();
+        $tope = (int)($_POST['tope'] ?? 0);
+        [$ok, $error] = wa_ritmo_guardar($db, $tope, (int)($_POST['por_minuto'] ?? 0), (int)($_POST['inicio'] ?? -1), (int)($_POST['fin'] ?? -1));
+        if (!$ok) { Session::flash('error', $error); $this->redirigir('whatsapp/configuracion'); }
+        $r = wa_ritmo($db);
+        Auditoria::registrar('wa_ritmo', "Tope {$r['tope']} · {$r['por_minuto']}/min · {$r['inicio']}-{$r['fin']} h");
+        // Lo que permite Meta a este número (si pasa de ahí, Meta rechaza los mensajes)
+        $aviso = '';
+        if (wa_configurado() && wa_cfg('WA_PHONE_NUMBER_ID')) {
+            [$http, $j] = wa_api('GET', wa_cfg('WA_PHONE_NUMBER_ID') . '?fields=messaging_limit_tier,quality_rating');
+            $limiteMeta = WA_TIERS_META[$j['messaging_limit_tier'] ?? ''] ?? null;
+            if ($http === 200 && $limiteMeta && $r['tope'] > $limiteMeta) {
+                $aviso = ' Ojo: hoy Meta le permite a tu número escribirle a ' . num($limiteMeta) . ' personas distintas al día (' . $j['messaging_limit_tier']
+                       . '); lo que pase de ahí, Meta lo rechaza. Meta sube ese límite solo cuando el número usa buena parte de él con buena calidad.';
+            }
+        }
+        Session::flash('ok', wa_ritmo_texto($db) . '.' . $aviso);
+        $this->redirigir('whatsapp/configuracion');
+    }
+
     public function conexion(): void
     {
         Auth::requerirRol('direccion');
