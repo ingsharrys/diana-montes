@@ -38,13 +38,8 @@ $lanzadas = wa_lanzar_programadas($db);
 if ($lanzadas) $salida['envios_masivos'] = $lanzadas;
 
 if ($forzar || wa_en_horario($db, $ahora)) {
-    // Cuántos salen en esta vuelta: N por minuto desde la vuelta anterior (Configuración)
-    $lote = wa_cupo_vuelta($db);
-    $salida['lote'] = $lote;
-    $salida['envio'] = wa_procesar_cola($db, $lote);
-    // Invitaciones a contactos de bases externas, con lo que quede del lote y del tope diario
-    $resto = $lote - (int)($salida['envio']['enviados'] ?? 0);
-    if ($resto > 0 && wa_contactos_listo($db) && empty($salida['envio']['detenido'])) $salida['contactos'] = wa_contactos_procesar($db, $resto);
+    // N por minuto desde la vuelta anterior: primero la red y, con lo que quede, los contactos
+    $salida += wa_vuelta($db);
 } else {
     $salida['envio'] = 'fuera del horario de envío';
 }

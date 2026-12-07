@@ -678,6 +678,41 @@ class WhatsappController extends Controller
      * Comprueba la conexión con Meta: la cuenta (números con su identificador y
      * si la app está suscrita) y el número configurado (calidad y límite).
      */
+    /** GET whatsapp/progreso: estado de los envíos para el panel en vivo (JSON). */
+    public function progreso(): void
+    {
+        Auth::requerirRol('direccion', 'coordinador');
+        $db = Database::conexion();
+        header('Content-Type: application/json; charset=utf-8');
+        header('Cache-Control: no-store');
+        if (!wa_disponible($db)) { echo json_encode(['ok' => false]); exit; }
+        echo json_encode(['ok' => true] + wa_progreso($db), JSON_UNESCAPED_UNICODE);
+        exit;
+    }
+
+    /**
+     * POST whatsapp/enviarvuelta: una vuelta de envío al ritmo configurado, desde el navegador
+     * ("Enviar desde esta página"). Sirve si el cron de cPanel no está corriendo cada minuto.
+     */
+    public function enviarvuelta(): void
+    {
+        Auth::requerirRol('direccion');
+        header('Content-Type: application/json; charset=utf-8');
+        header('Cache-Control: no-store');
+        if (!$this->esPost() || !\Core\Csrf::validar()) { http_response_code(419); echo json_encode(['ok' => false, 'msg' => 'La página estuvo abierta mucho tiempo: recárgala.']); exit; }
+        $db = Database::conexion();
+        if (!wa_disponible($db) || !wa_configurado()) { echo json_encode(['ok' => false, 'msg' => 'WhatsApp no está configurado.']); exit; }
+        if (!wa_en_horario($db)) { echo json_encode(['ok' => false, 'msg' => 'Fuera del horario de envío: ' . lcfirst(wa_ritmo_texto($db)) . '.'], JSON_UNESCAPED_UNICODE); exit; }
+        $t0 = microtime(true);
+        $s = wa_vuelta($db);
+        try { wa_cron_registrar($db, $s + ['origen' => 'pagina'], (int)round((microtime(true) - $t0) * 1000)); } catch (\Throwable $e) { /* nunca frena */ }
+        echo json_encode(['ok' => true, 'lote' => $s['lote'],
+            'enviados' => (int)($s['envio']['enviados'] ?? 0) + (int)($s['contactos']['enviados'] ?? 0),
+            'errores'  => (int)($s['envio']['errores'] ?? 0) + (int)($s['contactos']['errores'] ?? 0),
+            'detenido' => ($s['envio']['detenido'] ?? null) ?: ($s['contactos']['detenido'] ?? null)], JSON_UNESCAPED_UNICODE);
+        exit;
+    }
+
     /** POST whatsapp/guardarritmo: tope diario, mensajes por minuto y horario de envío. */
     public function guardarritmo(): void
     {
