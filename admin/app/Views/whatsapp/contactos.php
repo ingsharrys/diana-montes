@@ -185,7 +185,31 @@ $filtrosEstado = ['' => 'Todos', 'por_enviar' => 'Por enviar', 'en_cola' => 'En 
 </section>
 <?php endif; ?>
 
-<?php if ($esDireccion): $b = $borrador; ?>
+<?php if ($esDireccion):
+  $b = $borrador;
+  $plListas = array_values(array_filter($plantillas, fn($p) => !$p['falta_archivo']));   // las que ya se pueden enviar
+  // Plantilla que sale elegida: la que se acaba de usar o de subirle archivo; si no, la de "Conversemos"
+  $elegidaId = 0;
+  foreach ($plantillas as $p) if ((int)$p['id'] === $elegida) $elegidaId = $elegida;
+  if (!$elegidaId) foreach ($plListas as $p) if ($p['nombre'] === CONV_PLANTILLA) $elegidaId = (int)$p['id'];
+  // Datos de cada plantilla para la vista previa
+  $mapaPl = [];
+  foreach ($plantillas as $p) {
+      $x = json_decode((string)($p['extras'] ?? ''), true) ?: [];
+      $campos = array_values(array_filter(array_map('trim', explode(',', (string)$p['variables']))));
+      $mapaPl[(int)$p['id']] = [
+          'nombre'     => $p['nombre'],
+          'cuerpo'     => (string)$p['cuerpo'],
+          'vars'       => array_map(fn($c) => WA_VARIABLES[$c] ?? $c, $campos),
+          'encabezado' => (string)($x['encabezado'] ?? ''),
+          'pie'        => (string)($x['pie'] ?? ''),
+          'botones'    => array_values(array_map(fn($bt) => ['tipo' => (string)($bt['tipo'] ?? ''), 'texto' => (string)($bt['texto'] ?? '')], (array)($x['botones'] ?? []))),
+          'media'      => wa_media_de_plantilla($x),
+          'subir'      => url('whatsapp/mediaplantilla/' . (int)$p['id']),
+      ];
+  }
+  $colaUna = count($colaPl) === 1 ? (string)$colaPl[0]['plantilla'] : null;   // la cola entera va con una sola plantilla
+?>
 <section class="card card-form" style="margin-top:14px" id="agregar">
   <h3>Agregar un contacto</h3>
   <p class="muted small" style="margin-bottom:10px">Para sumar personas una por una. Solo el nombre y el celular son obligatorios; con la cédula, el chat no se la vuelve a pedir.</p>
@@ -200,10 +224,10 @@ $filtrosEstado = ['' => 'Todos', 'por_enviar' => 'Por enviar', 'en_cola' => 'En 
       <label class="field"><span>Lista</span><input name="lista" maxlength="80" list="listas-contactos" value="<?= e($b['lista'] ?? 'Agregados a mano') ?>">
         <datalist id="listas-contactos"><?php foreach ($listas as $l): ?><option value="<?= e($l['lista']) ?>"><?php endforeach; ?></datalist></label>
       <label class="full small"><input type="checkbox" name="autorizacion" value="1" required> Confirmo que esta persona <b>autorizó que la campaña la contacte</b> por WhatsApp.</label>
-      <?php if ($plantillas): ?>
+      <?php if ($plListas): ?>
       <label class="full small" style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
         <input type="checkbox" name="invitar" value="1" <?= !$b || !empty($b['invitar']) ? 'checked' : '' ?>> Enviarle la invitación de una vez con
-        <select name="plantilla_id" style="border:1.5px solid var(--line);border-radius:9px;padding:6px 8px"><?php foreach ($plantillas as $p): ?>
+        <select name="plantilla_id" style="border:1.5px solid var(--line);border-radius:9px;padding:6px 8px"><?php foreach ($plListas as $p): ?>
           <option value="<?= (int)$p['id'] ?>" <?= $p['nombre'] === CONV_PLANTILLA ? 'selected' : '' ?>><?= e($p['nombre']) ?></option><?php endforeach; ?></select>
       </label>
       <?php endif; ?>
@@ -229,7 +253,7 @@ $filtrosEstado = ['' => 'Todos', 'por_enviar' => 'Por enviar', 'en_cola' => 'En 
     </form>
   </section>
 
-  <section class="card card-form">
+  <section class="card card-form" id="invitar">
     <h3>2. Invitar por WhatsApp</h3>
     <?php if (!$plantillas): ?>
       <p class="small" style="line-height:1.6">No hay plantillas aprobadas que se puedan enviar a contactos. Deben usar solo el <b>nombre</b> o el <b>barrio</b>
@@ -239,12 +263,28 @@ $filtrosEstado = ['' => 'Todos', 'por_enviar' => 'Por enviar', 'en_cola' => 'En 
     <p class="small" style="margin-bottom:10px;line-height:1.6;background:var(--violeta-soft);border-radius:10px;padding:8px 11px">⏱ <b><?= e(wa_ritmo_texto(\Core\Database::conexion())) ?></b>
       (compartido con la red; hoy quedan <?= num($cupo['disponible']) ?>).<?= $r['en_cola'] ? ' Ahora hay <b>' . num($r['en_cola']) . '</b> en cola.' : '' ?>
       <?php if ($esDireccion): ?><a href="#ritmo">Cambiar el ritmo</a><?php endif; ?></p>
-    <form method="post" action="<?= url('whatsapp/invitarcontactos') ?>">
+    <?php if ($r['en_cola']): ?>
+    <div class="inv-cola">
+      <span>📬 <b><?= num($r['en_cola']) ?></b> <?= $r['en_cola'] === 1 ? 'invitación en cola sale' : 'invitaciones en cola salen' ?> con
+        <?= implode(', ', array_map(fn($c) => '<b>«' . e((string)$c['plantilla']) . '»</b>' . (count($colaPl) > 1 ? ' (' . num((int)$c['n']) . ')' : ''), $colaPl)) ?>.</span>
+      <span class="muted">Para que las que faltan lleguen con otra (por ejemplo, una con imagen), elígela abajo en <b>Plantilla</b> y pulsa <b>🔁 Cambiar la cola a esta plantilla</b>.</span>
+    </div>
+    <?php endif; ?>
+    <form method="post" action="<?= url('whatsapp/invitarcontactos') ?>" id="formInvitar">
       <?= \Core\Csrf::campo() ?>
       <div class="form-grid">
         <label class="field full"><span>Plantilla</span>
-          <select name="plantilla_id"><?php foreach ($plantillas as $p): ?>
-            <option value="<?= (int)$p['id'] ?>" <?= $p['nombre'] === CONV_PLANTILLA ? 'selected' : '' ?>><?= e($p['nombre']) ?></option><?php endforeach; ?></select></label>
+          <select name="plantilla_id" id="invPlantilla"><?php foreach ($plantillas as $p): $md = wa_media_de_plantilla($p['extras'] ?? null); ?>
+            <option value="<?= (int)$p['id'] ?>" <?= (int)$p['id'] === $elegidaId ? 'selected' : '' ?>><?= e($p['nombre']) ?><?= $md ? ($md['formato'] === 'VIDEO' ? ' · 🎬 con video' : ' · 🖼 con imagen') : '' ?><?= $p['falta_archivo'] ? ' (falta subir ' . ($md['formato'] === 'VIDEO' ? 'el video' : 'la imagen') . ')' : '' ?></option><?php endforeach; ?></select></label>
+        <div class="full inv-previa">
+          <span class="field-titulo">Así le llega <span class="muted small">(lo resaltado es el dato de cada persona)</span></span>
+          <div class="wa-chat"><div class="wa-burbuja" id="invPrevia"></div></div>
+          <div class="inv-archivo" id="invArchivo" hidden>
+            <label class="btn btn-ghost btn-mini" style="cursor:pointer">📎 <span id="invArchivoTxt">Subir la imagen</span>
+              <input type="file" name="archivo" form="formArchivoPl" id="invArchivoInput" hidden></label>
+            <span class="small muted" id="invArchivoNota"></span>
+          </div>
+        </div>
         <label class="field"><span>Lista</span>
           <select name="lista"><option value="">Todas</option><?php foreach ($listas as $l): ?>
             <option value="<?= e($l['lista']) ?>"><?= e($l['lista']) ?> (<?= num((int)$l['por_enviar']) ?> por enviar)</option><?php endforeach; ?></select></label>
@@ -252,19 +292,122 @@ $filtrosEstado = ['' => 'Todos', 'por_enviar' => 'Por enviar', 'en_cola' => 'En 
           <select name="zona_tipo"><option value="">Urbana y rural</option><option value="urbana">Solo urbana</option><option value="rural">Solo rural</option></select></label>
         <label class="field"><span>Cuántos poner en cola</span><input type="number" name="cantidad" min="1" max="50000" value="<?= max(1, min(200, (int)$r['por_enviar'] ?: 200)) ?>">
           <small class="muted" style="display:block;margin-top:4px;line-height:1.4">No es un límite de envío: es cuántos contactos entran a la cola con este clic (hasta 50.000). Salen solos al ritmo de envío.</small></label>
-        <div class="full form-actions">
-          <button class="btn btn-primary" type="submit" <?= $configurado ? '' : 'disabled' ?>
-            onclick="return confirm('¿Poner en cola esta tanda de invitaciones? Salen solas al ritmo de envío.')">📣 Poner en cola</button>
+        <p class="full small inv-aviso" id="invAviso" hidden></p>
+        <div class="full form-actions inv-acciones">
+          <?php if ($r['en_cola']): ?>
+          <button class="btn btn-ghost" type="submit" id="invCambiar" formaction="<?= url('whatsapp/cambiarplantillacola') ?>" formnovalidate>🔁 Cambiar la cola a esta plantilla</button>
+          <?php endif; ?>
+          <button class="btn btn-primary" type="submit" id="invPoner" <?= $configurado ? '' : 'disabled' ?>>📣 Poner en cola</button>
         </div>
       </div>
+    </form>
+    <?php /* La imagen o el video se sube en su propio formulario (el input de arriba está atado a este con form="…") */ ?>
+    <form method="post" id="formArchivoPl" enctype="multipart/form-data" hidden>
+      <?= \Core\Csrf::campo() ?><input type="hidden" name="volver" value="contactos">
     </form>
     <?php if ($r['en_cola']): ?>
       <form method="post" action="<?= url('whatsapp/cancelarcontactos') ?>" style="margin-top:8px" onsubmit="return confirm('¿Sacar de la cola las <?= (int)$r['en_cola'] ?> invitaciones que no han salido?')">
         <?= \Core\Csrf::campo() ?><button class="btn btn-ghost btn-mini txt-peligro" type="submit">Cancelar las <?= num($r['en_cola']) ?> en cola</button></form>
     <?php endif; ?>
     <?php endif; ?>
+    <?php if ($ocultas): ?>
+    <details class="inv-ocultas">
+      <summary>¿No ves una plantilla en la lista?</summary>
+      <ul>
+        <?php foreach ($ocultas as $motivo => $nombres): ?>
+        <li><b><?= e(implode(', ', $nombres)) ?></b>: <?= e($motivo) ?>.</li>
+        <?php endforeach; ?>
+      </ul>
+      <p class="muted small">Aquí salen las plantillas aprobadas que usan el nombre o el barrio de la persona (o ningún dato). Una con imagen o video sale aunque le falte el archivo, para que lo subas aquí mismo.</p>
+    </details>
+    <?php endif; ?>
   </section>
 </div>
+<style>
+.inv-cola{display:flex;flex-direction:column;gap:4px;margin:0 0 12px;padding:10px 12px;border:1.5px solid #F1D58A;background:#FFF8E6;border-radius:12px;font-size:13.5px;line-height:1.5}
+.inv-previa .wa-chat{margin-top:4px}
+.inv-previa .wa-media{display:block;width:100%;max-height:220px;object-fit:cover;border-radius:6px;margin:-2px 0 6px;background:#E3DED6}
+.inv-previa .wa-media-vacia{display:grid;place-items:center;height:110px;color:#8A5A00;font-size:13px;background:#FFF3D6;border:1.5px dashed #E8C66A}
+.inv-archivo{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-top:8px}
+.inv-aviso{margin:0;padding:8px 11px;border-radius:10px;background:#FFF3D6;color:#8A5A00;line-height:1.5}
+.inv-aviso.suave{padding:0;background:none;color:var(--muted)}
+.inv-acciones{gap:8px;flex-wrap:wrap}
+.inv-ocultas{margin-top:12px;font-size:13px;line-height:1.55}
+.inv-ocultas summary{cursor:pointer;color:var(--violeta);font-weight:600}
+.inv-ocultas ul{margin:8px 0 6px 18px;padding:0}
+.inv-ocultas li{margin-bottom:4px}
+</style>
+<?php if ($plantillas): ?>
+<script>
+(function () {
+  const PL = <?= json_encode($mapaPl, JSON_UNESCAPED_UNICODE | JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT | JSON_INVALID_UTF8_SUBSTITUTE) ?: '{}' ?>;
+  const COLA = <?= json_encode($colaUna, JSON_HEX_TAG | JSON_INVALID_UTF8_SUBSTITUTE) ?: 'null' ?>, EN_COLA = <?= (int)$r['en_cola'] ?>, CONFIGURADO = <?= $configurado ? 'true' : 'false' ?>;
+  const LIMITE = <?= (int)wa_limite_subida() ?>;   // lo que deja subir el servidor (bytes)
+  const MEDIA = <?= json_encode(array_map(fn($m) => ['mb' => $m[2], 'tipos' => implode(',', array_keys($m[1]))], WA_MEDIA)) ?>;
+  const $ = id => document.getElementById(id);
+  const sel = $('invPlantilla'), poner = $('invPoner'), cambiar = $('invCambiar'), aviso = $('invAviso');
+  const input = $('invArchivoInput'), formArchivo = $('formArchivoPl');
+  const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+  // *negrita*, _cursiva_ y ~tachado~ como en WhatsApp
+  const wa = s => s.replace(/\*([^*\n]+)\*/g, '<b>$1</b>').replace(/(^|[\s(])_([^_\n]+)_/g, '$1<i>$2</i>').replace(/~([^~\n]+)~/g, '<s>$1</s>');
+  const ICONO = { URL: '↗ ', PHONE_NUMBER: '☎ ' };
+  const mb = b => (b / 1048576).toLocaleString('es-CO', { maximumFractionDigits: 1 });
+
+  function pintar() {
+    const p = PL[sel.value];
+    if (!p) return;
+    const m = p.media, video = m && m.formato === 'VIDEO';
+    const medio = !m ? '' : !m.link ? `<span class="wa-media wa-media-vacia">${video ? '🎬 Falta subir el video' : '🖼 Falta subir la imagen'}</span>`
+      : video ? `<video class="wa-media" src="${esc(m.link)}" controls playsinline preload="metadata"></video>` : `<img class="wa-media" src="${esc(m.link)}" alt="Imagen de la plantilla">`;
+    const cuerpo = wa(esc(p.cuerpo).replace(/\{\{\s*(\d+)\s*\}\}/g, (x, n) => `<mark>${esc(p.vars[n - 1] || 'dato ' + n)}</mark>`));
+    $('invPrevia').innerHTML = medio + (p.encabezado ? `<b class="wa-cab">${esc(p.encabezado)}</b>` : '') + `<div class="wa-cuerpo">${cuerpo}</div>`
+      + (p.pie ? `<div class="wa-pie">${esc(p.pie)}</div>` : '')
+      + (p.botones.length ? '<div class="wa-botones">' + p.botones.map(b => `<span>${ICONO[b.tipo] || '↩ '}${esc(b.texto)}</span>`).join('') + '</div>' : '');
+
+    // Subir o cambiar la imagen o el video de esta plantilla, aquí mismo
+    $('invArchivo').hidden = !m;
+    if (m) {
+      const cual = video ? 'el video' : 'la imagen';
+      $('invArchivoTxt').textContent = (m.link ? 'Cambiar ' : 'Subir ') + cual;
+      input.accept = MEDIA[m.formato].tipos;
+      $('invArchivoNota').textContent = (video ? 'MP4 (H.264 con audio AAC)' : 'JPG o PNG') + ' de máximo ' + MEDIA[m.formato].mb + ' MB'
+        + (LIMITE && LIMITE < MEDIA[m.formato].mb * 1048576 ? ` (tu servidor deja subir hasta ${mb(LIMITE)} MB)` : '')
+        + (m.link ? '. Le llega a cada persona encima del texto.' : '.');
+      formArchivo.action = p.subir;
+    }
+
+    // Sin su archivo no se puede enviar; y la cola no se "cambia" a la misma plantilla
+    const falta = m && !m.link;
+    poner.disabled = falta || !CONFIGURADO;
+    if (cambiar) cambiar.disabled = falta || COLA === p.nombre;
+    aviso.hidden = !falta && !(cambiar && COLA === p.nombre);
+    aviso.classList.toggle('suave', !falta);
+    aviso.textContent = falta ? `Primero sube ${video ? 'el video' : 'la imagen'} con el botón 📎: sin ${video ? 'él' : 'ella'} esta plantilla no se puede enviar.`
+      : cambiar && COLA === p.nombre ? 'La cola ya sale con esta plantilla: para cambiarla, elige otra arriba.' : '';
+  }
+
+  sel.addEventListener('change', pintar);
+  pintar();
+
+  poner.addEventListener('click', e => {
+    if (!confirm(`¿Poner en cola esta tanda de invitaciones con «${PL[sel.value].nombre}»? Salen solas al ritmo de envío.`)) e.preventDefault();
+  });
+  if (cambiar) cambiar.addEventListener('click', e => {
+    const n = EN_COLA.toLocaleString('es-CO');
+    if (!confirm(`¿Cambiar la plantilla de ${EN_COLA === 1 ? 'la invitación' : 'las ' + n + ' invitaciones'} en cola a «${PL[sel.value].nombre}»?\n\nLas que faltan saldrán con esta, al mismo ritmo. Las que ya salieron no cambian.`)) e.preventDefault();
+  });
+  input.addEventListener('change', () => {
+    const f = input.files[0], p = PL[sel.value];
+    if (!f || !p || !p.media) return;
+    const max = MEDIA[p.media.formato].mb * 1048576;
+    if (f.size > max) { alert(`WhatsApp acepta ${p.media.formato === 'VIDEO' ? 'videos' : 'imágenes'} de máximo ${MEDIA[p.media.formato].mb} MB y este archivo pesa ${mb(f.size)} MB.`); input.value = ''; return; }
+    if (LIMITE && f.size > LIMITE) { alert(`Tu servidor solo deja subir archivos de hasta ${mb(LIMITE)} MB. Súbelo en cPanel › Seleccionar versión de PHP › Opciones (upload_max_filesize y post_max_size).`); input.value = ''; return; }
+    $('invArchivoTxt').textContent = 'Subiendo…';
+    formArchivo.submit();
+  });
+})();
+</script>
+<?php endif; ?>
 <?php endif; ?>
 
 <?php if ($esDireccion) { $volver = 'whatsapp/contactos'; require __DIR__ . '/_ritmo.php'; } ?>

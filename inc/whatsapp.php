@@ -911,12 +911,15 @@ function wa_procesar_webhook(PDO $db, array $payload): array
 /**
  * Trae las plantillas de la cuenta (WA_WABA_ID) y las guarda conservando el
  * mapeo de variables. Solo se usan plantillas con variables numeradas en el
- * cuerpo ({{1}}, {{2}}…) y sin encabezado multimedia ni botones dinámicos.
- * Devuelve [cuántas, error o null].
+ * cuerpo ({{1}}, {{2}}…), sin documento ni ubicación en el encabezado y sin
+ * botones dinámicos. A una con imagen o video que aún no tiene su archivo aquí
+ * (creada en WhatsApp Manager) se le baja el ejemplo que tiene en Meta.
+ * Devuelve [cuántas, error o null, ['traidos' => [nombres], 'fallidos' => [nombre => motivo]]].
  */
 function wa_sincronizar_plantillas(PDO $db): array
 {
-    if (!wa_cfg('WA_WABA_ID')) return [0, 'Falta WA_WABA_ID en config.php.'];
+    $archivos = ['traidos' => [], 'fallidos' => []];
+    if (!wa_cfg('WA_WABA_ID')) return [0, 'Falta WA_WABA_ID en config.php.', $archivos];
     $ruta = wa_cfg('WA_WABA_ID') . '/message_templates?fields=name,language,status,category,components,rejected_reason&limit=100';
     $n = 0;
     $guardar = $db->prepare(
@@ -931,9 +934,9 @@ function wa_sincronizar_plantillas(PDO $db): array
     $previo = $conExtras ? $db->prepare('SELECT extras FROM wa_plantillas WHERE nombre = :n AND idioma = :i') : null;
     for ($pagina = 0; $ruta && $pagina < 20; $pagina++) {
         [$http, $j] = wa_api('GET', $ruta);
-        if ($http !== 200) return [$n, 'Meta respondió: ' . ($j['error']['message'] ?? "HTTP $http")];
+        if ($http !== 200) return [$n, 'Meta respondió: ' . ($j['error']['message'] ?? "HTTP $http"), $archivos];
         foreach ($j['data'] ?? [] as $t) {
-            $cuerpo = ''; $compatible = true; $extras = ['encabezado' => '', 'pie' => '', 'botones' => []];
+            $cuerpo = ''; $compatible = true; $extras = ['encabezado' => '', 'pie' => '', 'botones' => []]; $ejemplo = '';
             foreach ($t['components'] ?? [] as $c) {
                 if ($c['type'] === 'BODY') $cuerpo = $c['text'] ?? '';
                 if ($c['type'] === 'HEADER') {
@@ -942,7 +945,8 @@ function wa_sincronizar_plantillas(PDO $db): array
                         if (str_contains($c['text'] ?? '', '{{')) $compatible = false;
                         else $extras['encabezado'] = (string)($c['text'] ?? '');
                     } elseif (isset(WA_MEDIA[$fmt])) {
-                        $extras['formato'] = $fmt;   // imagen o video: el archivo que se envía se sube en Plantillas
+                        $extras['formato'] = $fmt;   // imagen o video: se envía el archivo guardado aquí
+                        $ejemplo = (string)($c['example']['header_handle'][0] ?? '');
                     } else {
                         $compatible = false;         // documento o ubicación: no soportados
                     }
@@ -968,6 +972,15 @@ function wa_sincronizar_plantillas(PDO $db): array
                     $previo->execute(['n' => $t['name'], 'i' => $t['language']]);
                     $antes = json_decode((string)$previo->fetchColumn(), true) ?: [];
                     if (!empty($extras['formato']) && ($antes['formato'] ?? '') === $extras['formato'] && !empty($antes['media'])) $extras['media'] = $antes['media'];
+                    elseif (!empty($antes['media'])) wa_media_borrar($antes['media']);   // ya no lleva ese archivo
+                    // Creada en WhatsApp Manager: se usa la imagen o el video de ejemplo que tiene en Meta
+                    if (!empty($extras['formato']) && empty($extras['media']) && $ejemplo !== '') {
+                        if (count($archivos['traidos']) + count($archivos['fallidos']) < 10) {
+                            [$propia, $errArchivo] = wa_media_descargar($ejemplo, $extras['formato']);
+                            if ($propia) { $extras['media'] = $propia; $archivos['traidos'][] = $t['name']; }
+                            else $archivos['fallidos'][$t['name']] = $errArchivo;
+                        }
+                    }
                     $q['x'] = wa_extras_json($extras);
                 }
                 $detalle->execute($q);
@@ -977,7 +990,7 @@ function wa_sincronizar_plantillas(PDO $db): array
         $siguiente = $j['paging']['next'] ?? null;
         $ruta = $siguiente ? preg_replace('#^https?://[^/]+/v[\d.]+/#', '', $siguiente) : null;
     }
-    return [$n, null];
+    return [$n, null, $archivos];
 }
 
 /* ======================= Crear plantillas desde la plataforma ======================= */
