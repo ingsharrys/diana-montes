@@ -450,6 +450,7 @@ class WhatsappController extends Controller
                 'lista'      => $st->fetchAll(\PDO::FETCH_ASSOC),
                 'q' => $q, 'estado' => $estado,
                 'cupo'       => (new WhatsApp())->cupoHoy(),
+                'ritmo'      => wa_ritmo($db),
                 'importe'    => Session::get('wa_importe'),
                 'zonas'      => zonas_listar($db),
                 'borrador'   => Session::get('wa_contacto_borrador') ?: [],
@@ -680,11 +681,12 @@ class WhatsappController extends Controller
     /** POST whatsapp/guardarritmo: tope diario, mensajes por minuto y horario de envío. */
     public function guardarritmo(): void
     {
-        $this->accion('whatsapp/configuracion');
+        $volver = in_array($_POST['volver'] ?? '', ['whatsapp/configuracion', 'whatsapp/contactos'], true) ? $_POST['volver'] : 'whatsapp/configuracion';
+        $this->accion($volver);
         $db = Database::conexion();
         $tope = (int)($_POST['tope'] ?? 0);
         [$ok, $error] = wa_ritmo_guardar($db, $tope, (int)($_POST['por_minuto'] ?? 0), (int)($_POST['inicio'] ?? -1), (int)($_POST['fin'] ?? -1));
-        if (!$ok) { Session::flash('error', $error); $this->redirigir('whatsapp/configuracion'); }
+        if (!$ok) { Session::flash('error', $error); $this->redirigir($volver); }
         $r = wa_ritmo($db);
         Auditoria::registrar('wa_ritmo', "Tope {$r['tope']} · {$r['por_minuto']}/min · {$r['inicio']}-{$r['fin']} h");
         // Lo que permite Meta a este número (si pasa de ahí, Meta rechaza los mensajes)
@@ -697,8 +699,9 @@ class WhatsappController extends Controller
                        . '); lo que pase de ahí, Meta lo rechaza. Meta sube ese límite solo cuando el número usa buena parte de él con buena calidad.';
             }
         }
-        Session::flash('ok', wa_ritmo_texto($db) . '.' . $aviso);
-        $this->redirigir('whatsapp/configuracion');
+        Session::flash('ok', 'Ritmo guardado: ' . lcfirst(wa_ritmo_texto($db)) . '.' . $aviso);
+        header('Location: ' . url($volver) . '#ritmo');
+        exit;
     }
 
     public function conexion(): void

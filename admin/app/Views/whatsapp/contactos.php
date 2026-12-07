@@ -99,8 +99,10 @@ $filtrosEstado = ['' => 'Todos', 'por_enviar' => 'Por enviar', 'en_cola' => 'En 
       <p class="small" style="line-height:1.6">No hay plantillas aprobadas que se puedan enviar a contactos. Deben usar solo el <b>nombre</b> o el <b>barrio</b>
         (por ejemplo <code><?= e(CONV_PLANTILLA) ?></code> con <code>{{1}}</code> = Primer nombre). Revísalo en la pestaña Plantillas.</p>
     <?php else: ?>
-    <p class="muted small" style="margin-bottom:10px;line-height:1.6">Quien toque <b>Sí</b> recibe solo el botón <b>“Quiero conocerte”</b> al chat de registro, que ya trae su nombre y su barrio.
-      Tope diario compartido con la red: <b><?= num($cupo['tope']) ?></b> (hoy quedan <?= num($cupo['disponible']) ?>).</p>
+    <p class="muted small" style="margin-bottom:10px;line-height:1.6">Quien toque <b>Sí</b> recibe solo el botón <b>“Quiero conocerte”</b> al chat de registro, que ya trae su nombre y su barrio.</p>
+    <p class="small" style="margin-bottom:10px;line-height:1.6;background:var(--violeta-soft);border-radius:10px;padding:8px 11px">⏱ <b><?= e(wa_ritmo_texto(\Core\Database::conexion())) ?></b>
+      (compartido con la red; hoy quedan <?= num($cupo['disponible']) ?>).<?= $r['en_cola'] ? ' Ahora hay <b>' . num($r['en_cola']) . '</b> en cola.' : '' ?>
+      <?php if ($esDireccion): ?><a href="#ritmo">Cambiar el ritmo</a><?php endif; ?></p>
     <form method="post" action="<?= url('whatsapp/invitarcontactos') ?>">
       <?= \Core\Csrf::campo() ?>
       <div class="form-grid">
@@ -112,10 +114,11 @@ $filtrosEstado = ['' => 'Todos', 'por_enviar' => 'Por enviar', 'en_cola' => 'En 
             <option value="<?= e($l['lista']) ?>"><?= e($l['lista']) ?> (<?= num((int)$l['por_enviar']) ?> por enviar)</option><?php endforeach; ?></select></label>
         <label class="field"><span>Zona</span>
           <select name="zona_tipo"><option value="">Urbana y rural</option><option value="urbana">Solo urbana</option><option value="rural">Solo rural</option></select></label>
-        <label class="field"><span>Cuántos en esta tanda</span><input type="number" name="cantidad" min="1" max="50000" value="<?= max(1, min(200, (int)$r['por_enviar'] ?: 200)) ?>"></label>
+        <label class="field"><span>Cuántos poner en cola</span><input type="number" name="cantidad" min="1" max="50000" value="<?= max(1, min(200, (int)$r['por_enviar'] ?: 200)) ?>">
+          <small class="muted" style="display:block;margin-top:4px;line-height:1.4">No es un límite de envío: es cuántos contactos entran a la cola con este clic (hasta 50.000). Salen solos al ritmo de envío.</small></label>
         <div class="full form-actions">
           <button class="btn btn-primary" type="submit" <?= $configurado ? '' : 'disabled' ?>
-            onclick="return confirm('¿Poner en cola esta tanda de invitaciones? Salen solas en el horario de envío.')">📣 Poner en cola</button>
+            onclick="return confirm('¿Poner en cola esta tanda de invitaciones? Salen solas al ritmo de envío.')">📣 Poner en cola</button>
         </div>
       </div>
     </form>
@@ -127,6 +130,8 @@ $filtrosEstado = ['' => 'Todos', 'por_enviar' => 'Por enviar', 'en_cola' => 'En 
   </section>
 </div>
 <?php endif; ?>
+
+<?php if ($esDireccion) { $volver = 'whatsapp/contactos'; require __DIR__ . '/_ritmo.php'; } ?>
 
 <section class="card" style="margin-top:16px">
   <h3>Contactos</h3>
