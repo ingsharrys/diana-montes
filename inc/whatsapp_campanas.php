@@ -228,7 +228,7 @@ function wa_plantillas_para_envio(PDO $db): array
     $todas = $db->query("SELECT * FROM wa_plantillas WHERE estado_meta = 'APPROVED' AND compatible = 1 ORDER BY nombre")->fetchAll(PDO::FETCH_ASSOC);
     return array_values(array_filter($todas, function ($p) {
         $campos = array_filter(explode(',', (string)$p['variables']));
-        if (count($campos) !== (int)$p['num_variables']) return false;
+        if (count($campos) !== (int)$p['num_variables'] || !wa_plantilla_con_archivo($p)) return false;   // con imagen o video, hace falta el archivo
         // Variables que dependen de un evento concreto no tienen valor en un envío masivo
         return !array_intersect($campos, ['invitado', 'nivel_promotor', 'tarea', 'fecha_tarea', 'lugar_tarea']);
     }));

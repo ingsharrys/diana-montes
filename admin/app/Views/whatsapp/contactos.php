@@ -328,6 +328,8 @@ $filtrosEstado = ['' => 'Todos', 'por_enviar' => 'Por enviar', 'en_cola' => 'En 
 .wm-fila.entra .wm-burbuja{border-top-left-radius:0}
 .sale .wm-burbuja{background:#D9FDD3;border-top-right-radius:0}
 .wm-encabezado{display:block;font-weight:700;margin-bottom:4px}
+.wm-media{display:block;width:100%;max-height:260px;object-fit:cover;border-radius:6px;margin:-2px 0 6px;background:#E3DED6}
+.wm-media-vacia{display:grid;place-items:center;height:110px;color:#667781;font-size:13px}
 .wm-pie{display:block;font-size:12.5px;color:#667781;margin-top:5px}
 .wm-hora{float:right;margin:6px 0 -4px 10px;font-size:11px;color:#667781;white-space:nowrap}
 .wm-check{color:#53BDEB;letter-spacing:-3px;font-style:normal}
@@ -364,7 +366,9 @@ $filtrosEstado = ['' => 'Todos', 'por_enviar' => 'Por enviar', 'en_cola' => 'En 
     document.getElementById('wmSub').textContent = r.tel + ' · plantilla ' + r.plantilla;
     const m = r.mensaje, t = r.tiempos;
     const hora = (t.enviado || '').split(' ').slice(1).join(' ') || '';
-    let html = `<div class="wm-fila entra"><div class="wm-burbuja">${m.encabezado ? `<span class="wm-encabezado">${fmt(m.encabezado)}</span>` : ''}${fmt(m.texto)}`
+    const medio = !m.media ? '' : !m.media.link ? `<span class="wm-media wm-media-vacia">${m.media.formato === 'VIDEO' ? '🎬 Falta el video' : '🖼 Falta la imagen'}</span>`
+      : m.media.formato === 'VIDEO' ? `<video class="wm-media" src="${esc(m.media.link)}" controls playsinline preload="metadata"></video>` : `<img class="wm-media" src="${esc(m.media.link)}" alt="">`;
+    let html = `<div class="wm-fila entra"><div class="wm-burbuja">${medio}${m.encabezado ? `<span class="wm-encabezado">${fmt(m.encabezado)}</span>` : ''}${fmt(m.texto)}`
       + `${m.pie ? `<span class="wm-pie">${esc(m.pie)}</span>` : ''}<span class="wm-hora">${esc(hora)}</span></div></div>`;
     if (m.botones.length) html += '<div class="wm-botones">' + m.botones.map(b => `<span>${ICONO[b.tipo] || ''}${esc(b.texto)}</span>`).join('') + '</div>';
     if (r.respuesta) html += `<div class="wm-fila sale"><div class="wm-burbuja">${esc(r.respuesta.texto)}<span class="wm-hora">${esc((r.respuesta.hora || '').split(' ').slice(1).join(' '))} <i class="wm-check">✓✓</i></span></div></div>`;

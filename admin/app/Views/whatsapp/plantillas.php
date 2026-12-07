@@ -117,12 +117,26 @@ $marcaVieja = wa_con_marca_anterior($plantillas ?? []);
     <tr>
       <td><b><?= e($p['nombre']) ?></b> <span class="muted small"><?= e($p['idioma']) ?></span><br>
         <?php if ($est): ?><span class="tag <?= $est[1] ?> small"><?= e($est[0]) ?></span><?php elseif ($p['estado_meta']): ?><span class="tag tag-grey small"><?= e($p['estado_meta']) ?></span><?php endif; ?>
-        <?php if (!$p['compatible']): ?><br><span class="small" style="color:var(--bad)">No se puede enviar automáticamente (encabezado multimedia, botones dinámicos o variables con nombre).</span><?php endif; ?>
+        <?php if (!$p['compatible']): ?><br><span class="small" style="color:var(--bad)">No se puede enviar automáticamente (documento o ubicación en el encabezado, botones dinámicos o variables con nombre).</span><?php endif; ?>
         <?php if ($p['estado_meta'] === 'REJECTED' && !empty($p['motivo_rechazo'])): ?><br><span class="small" style="color:var(--bad)"><b>Motivo:</b> <?= e(WA_MOTIVOS_RECHAZO[$p['motivo_rechazo']] ?? $p['motivo_rechazo']) ?></span><?php endif; ?>
         <?php if ($esDireccion): ?><form id="<?= $fid ?>" method="post" action="<?= url('whatsapp/guardarplantilla/' . (int)$p['id']) ?>"><?= \Core\Csrf::campo() ?></form><?php endif; ?></td>
       <td><?= $catTag($p['categoria'], $p['categoria_solicitada'] ?? null) ?: '<span class="muted">—</span>' ?></td>
       <?php $x = json_decode((string)($p['extras'] ?? ''), true) ?: []; ?>
       <td class="small" style="max-width:340px">
+        <?php if ($md = wa_media_de_plantilla($x)): ?>
+        <div class="pl-media">
+          <?php if ($md['link'] && $md['formato'] === 'IMAGE'): ?><a href="<?= e($md['link']) ?>" target="_blank" rel="noopener"><img src="<?= e($md['link']) ?>" alt="Imagen de la plantilla" loading="lazy"></a>
+          <?php elseif ($md['link']): ?><video src="<?= e($md['link']) ?>" controls preload="metadata" playsinline></video>
+          <?php else: ?><span style="color:var(--bad)">⚠ Falta <?= e(WA_MEDIA[$md['formato']][3]) ?> que se envía: súbelo para poder usarla.</span><?php endif; ?>
+          <?php if ($esDireccion): ?>
+          <form method="post" action="<?= url('whatsapp/mediaplantilla/' . (int)$p['id']) ?>" enctype="multipart/form-data">
+            <?= \Core\Csrf::campo() ?>
+            <label class="btn btn-ghost btn-mini" style="margin-top:4px;cursor:pointer">📎 <?= $md['link'] ? 'Cambiar' : 'Subir' ?> <?= $md['formato'] === 'IMAGE' ? 'imagen' : 'video' ?>
+              <input type="file" name="archivo" accept="<?= $md['formato'] === 'VIDEO' ? 'video/mp4' : 'image/jpeg,image/png' ?>" hidden onchange="this.form.submit()"></label>
+          </form>
+          <?php endif; ?>
+        </div>
+        <?php endif; ?>
         <?php if (!empty($x['encabezado'])): ?><b><?= e($x['encabezado']) ?></b><br><?php endif; ?>
         <span style="white-space:pre-line"><?= $p['cuerpo'] ? e($p['cuerpo']) : '<span class="muted">—</span>' ?></span>
         <?php if (!empty($x['pie'])): ?><br><span class="muted"><?= e($x['pie']) ?></span><?php endif; ?>
@@ -223,7 +237,7 @@ $marcaVieja = wa_con_marca_anterior($plantillas ?? []);
 <section class="card" style="margin-top:16px">
   <h3>Crear otra plantilla</h3>
   <?php $b = $borrador ?? []; ?>
-  <form method="post" action="<?= url('whatsapp/crearenmeta') ?>" id="formNueva" data-validar>
+  <form method="post" action="<?= url('whatsapp/crearenmeta') ?>" id="formNueva" data-validar enctype="multipart/form-data">
     <?= \Core\Csrf::campo() ?>
     <div class="form-grid">
       <label class="field"><span>Nombre (minúsculas, números y _)</span>
@@ -237,14 +251,25 @@ $marcaVieja = wa_con_marca_anterior($plantillas ?? []);
       <textarea name="cuerpo" id="nuevaCuerpo" rows="5" maxlength="1024" required data-msg="Escribe el texto." style="width:100%;border:1.5px solid var(--line);border-radius:10px;padding:10px;font:inherit"
         placeholder="Hola, {{1}}. Te esperamos este sábado en el cierre de campaña de Diana en {{2}}. ¡Trae a tu familia!&#10;&#10;Si no deseas recibir más mensajes, responde SALIR."><?= e(isset(WA_PLANTILLAS_SUGERIDAS[$b['nombre'] ?? '']) ? '' : ($b['cuerpo'] ?? '')) ?></textarea></label>
     <div id="nuevaVars" style="margin-top:8px"></div>
-    <details class="filtro-mas" style="margin-top:10px" <?= !empty($b['encabezado']) || !empty($b['pie']) || array_filter(array_column($b['botones'] ?? [], 'texto')) ? 'open' : '' ?>>
-      <summary>Encabezado, pie de página y botones (opcional)</summary>
+    <?php $limiteMb = wa_limite_subida() ? round(wa_limite_subida() / 1048576, 1) : null; ?>
+    <details class="filtro-mas" style="margin-top:10px" <?= !empty($b['encabezado']) || !empty($b['pie']) || !empty($b['encabezado_tipo']) || array_filter(array_column($b['botones'] ?? [], 'texto')) ? 'open' : '' ?>>
+      <summary>Imagen o video, encabezado, pie de página y botones (opcional)</summary>
       <div class="form-grid" style="margin-top:8px">
-        <label class="field"><span>Encabezado (máx. 60, sin variables)</span>
+        <label class="field"><span>Encabezado</span>
+          <select name="encabezado_tipo" id="nuevaCabTipo">
+            <option value="">Texto (o ninguno)</option>
+            <?php foreach (WA_MEDIA as $fmt => $m): ?><option value="<?= $fmt ?>" <?= ($b['encabezado_tipo'] ?? '') === $fmt ? 'selected' : '' ?>><?= $fmt === 'IMAGE' ? '🖼 ' : '🎬 ' ?><?= e($m[0]) ?></option><?php endforeach; ?>
+          </select></label>
+        <label class="field" id="cabTexto"><span>Texto del encabezado (máx. 60, sin variables)</span>
           <input name="encabezado" id="nuevaCab" maxlength="60" value="<?= e($b['encabezado'] ?? '') ?>" placeholder="Ej: Invitación especial"></label>
+        <label class="field" id="cabArchivo" hidden><span id="cabArchivoTxt">Imagen</span>
+          <input type="file" name="encabezado_archivo" id="nuevaArchivo"></label>
         <label class="field"><span>Pie de página (máx. 60)</span>
           <input name="pie" id="nuevaPie" maxlength="60" value="<?= e($b['pie'] ?? '') ?>" placeholder="Ej: Responde SALIR para no recibir más"></label>
       </div>
+      <p class="muted small nota" id="cabArchivoNota" hidden>La imagen o el video llega tal cual a cada persona, encima del texto, y va a Meta como ejemplo para la revisión.
+        Imagen: JPG o PNG de máximo 5 MB. Video: MP4 (H.264 con audio AAC) de máximo 16 MB.
+        <?php if ($limiteMb): ?>Tu servidor deja subir archivos de hasta <b><?= e((string)$limiteMb) ?> MB</b><?= $limiteMb < 16 ? ' (para videos más pesados, sube ese límite en cPanel › Seleccionar versión de PHP › Opciones: upload_max_filesize y post_max_size)' : '' ?>.<?php endif; ?></p>
       <span class="field-titulo" style="margin-top:10px;display:block">Botones</span>
       <?php for ($i = 0; $i < 3; $i++): $bt = $b['botones'][$i] ?? []; ?>
       <div class="boton-fila">
@@ -288,20 +313,46 @@ $marcaVieja = wa_con_marca_anterior($plantillas ?? []);
   const sinDatos = document.getElementById('nuevaSinDatos');
   const esc = s => String(s).replace(/[&<>"]/g, c => ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;'}[c]));
   const dato = c => opciones[c] ? '‹' + opciones[c].replace(/\s*\(.*$/, '') + '›' : '';
+  // Encabezado de texto o con imagen/video
+  const cabTipo = document.getElementById('nuevaCabTipo'), archivo = document.getElementById('nuevaArchivo');
+  let urlArchivo = null;
+  function tipoEncabezado() {
+    const t = cabTipo.value;
+    document.getElementById('cabTexto').hidden = !!t;
+    document.getElementById('cabArchivo').hidden = !t;
+    document.getElementById('cabArchivoNota').hidden = !t;
+    archivo.required = !!t;
+    archivo.accept = t === 'VIDEO' ? 'video/mp4' : 'image/jpeg,image/png';
+    document.getElementById('cabArchivoTxt').textContent = t === 'VIDEO' ? 'Video (MP4, máx. 16 MB)' : 'Imagen (JPG o PNG, máx. 5 MB)';
+  }
+  cabTipo.addEventListener('change', () => { archivo.value = ''; tipoEncabezado(); previa(); });
+  archivo.addEventListener('change', () => { if (urlArchivo) URL.revokeObjectURL(urlArchivo); urlArchivo = archivo.files[0] ? URL.createObjectURL(archivo.files[0]) : null; previa(); });
+  function medioPrevia() {
+    const t = cabTipo.value;
+    if (!t) return '';
+    if (!urlArchivo) return `<div class="wa-media wa-media-vacia">${t === 'VIDEO' ? '🎬 Aquí va el video' : '🖼 Aquí va la imagen'}</div>`;
+    return t === 'VIDEO' ? `<video class="wa-media" src="${urlArchivo}" controls muted playsinline></video>` : `<img class="wa-media" src="${urlArchivo}" alt="">`;
+  }
   function previa() {
     const campos = [...caja.querySelectorAll('select')].map(s => s.value);
     const cuerpo = esc(area.value).replace(/\{\{\s*(\d+)\s*\}\}/g, (m, n) => sinDatos.checked ? ''
       : '<mark>' + esc(dato(campos[n - 1]) || '{{' + n + '}}') + '</mark>');
-    const cab = document.getElementById('nuevaCab').value.trim(), pie = document.getElementById('nuevaPie').value.trim();
+    const cab = cabTipo.value ? '' : document.getElementById('nuevaCab').value.trim(), pie = document.getElementById('nuevaPie').value.trim();
     const tipos = [...form.querySelectorAll('select[name="boton_tipo[]"]')].map(s => s.value);
     const botones = [...form.querySelectorAll('input[name="boton_texto[]"]')].map((i, k) => [tipos[k], i.value.trim()]).filter(b => b[1]);
     vista.innerHTML = !area.value.trim() ? '<span class="muted">Escribe el texto para ver la vista previa.</span>'
-      : (cab ? '<b class="wa-cab">' + esc(cab) + '</b>' : '') + '<div class="wa-cuerpo">' + cuerpo + '</div>'
+      : medioPrevia() + (cab ? '<b class="wa-cab">' + esc(cab) + '</b>' : '') + '<div class="wa-cuerpo">' + cuerpo + '</div>'
         + (pie ? '<div class="wa-pie">' + esc(pie) + '</div>' : '')
         + (botones.length ? '<div class="wa-botones">' + botones.map(b => '<span>' + (b[0] === 'URL' ? '↗ ' : b[0] === 'PHONE_NUMBER' ? '☎ ' : '↩ ') + esc(b[1]) + '</span>').join('') + '</div>' : '');
   }
-  form.addEventListener('input', previa); form.addEventListener('change', previa); previa();
+  form.addEventListener('input', previa); form.addEventListener('change', previa); tipoEncabezado(); previa();
 })();
 </script>
 <?php endif; ?>
 <?php endif; ?>
+<style>
+.wa-media{display:block;width:100%;max-height:240px;object-fit:cover;border-radius:6px;margin:-2px 0 6px;background:#E3DED6}
+.wa-media-vacia{display:grid;place-items:center;height:130px;color:#667781;font-size:13px}
+.pl-media img,.pl-media video{display:block;max-width:220px;max-height:150px;border-radius:8px;border:1px solid var(--line);object-fit:cover;background:#f2f0f7}
+.pl-media{margin-bottom:6px}
+</style>

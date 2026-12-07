@@ -213,7 +213,9 @@ foreach ($plantillas as $p) {
       return '<mark>' + esc(val) + '</mark>';
     });
     const x = p.extras || {};
-    vista.innerHTML = (x.encabezado ? '<b class="wa-cab">' + esc(x.encabezado) + '</b>' : '')
+    const medio = x.formato === 'IMAGE' && x.media ? `<img class="wa-media" src="${esc(x.media)}" alt="">`
+      : x.formato === 'VIDEO' && x.media ? `<video class="wa-media" src="${esc(x.media)}" controls muted playsinline></video>` : '';
+    vista.innerHTML = medio + (x.encabezado ? '<b class="wa-cab">' + esc(x.encabezado) + '</b>' : '')
       + '<div class="wa-cuerpo">' + cuerpo + '</div>'
       + (x.pie ? '<div class="wa-pie">' + esc(x.pie) + '</div>' : '')
       + (x.botones && x.botones.length ? '<div class="wa-botones">' + x.botones.map(b => '<span>' + (b.tipo === 'URL' ? '↗ ' : b.tipo === 'PHONE_NUMBER' ? '☎ ' : '↩ ') + esc(b.texto) + '</span>').join('') + '</div>' : '');
@@ -286,3 +288,4 @@ foreach ($plantillas as $p) {
   });
 })();
 </script>
+<style>.wa-media{display:block;width:100%;max-height:240px;object-fit:cover;border-radius:6px;margin:-2px 0 6px;background:#E3DED6}</style>
