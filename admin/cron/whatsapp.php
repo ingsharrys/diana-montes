@@ -2,14 +2,14 @@
 /**
  * Proceso programado de WhatsApp: encola los saludos del día y envía la cola.
  *
- * En cPanel → Cron Jobs, cada 5 minutos:
- *   *\/5 * * * * /usr/local/bin/php /home/dianamontes/public_html/admin/cron/whatsapp.php >> /home/dianamontes/logs/whatsapp.log 2>&1
- *   (sin la barra invertida antes de /5)
+ * En cPanel → Cron Jobs, cada minuto (también sirve cada 5 minutos):
+ *   * * * * * /usr/local/bin/php /home/dianamontes/public_html/admin/cron/whatsapp.php >> /home/dianamontes/logs/whatsapp.log 2>&1
  *
  * - Los saludos del día (cumpleaños, profesiones, fechas especiales) se
  *   encolan a partir de WA_HORA_ENVIO (9 a. m. por defecto).
- * - Los envíos solo salen entre las 7 a. m. y WA_HORA_FIN (9 p. m.), en
- *   lotes de WA_LOTE mensajes y sin pasar de WA_LIMITE_DIARIO al día.
+ * - El ritmo se cambia en Admin › WhatsApp › Configuración: los envíos salen
+ *   entre la hora de inicio y la de fin, N por minuto (cada vuelta envía N por
+ *   cada minuto que pasó desde la anterior) y sin pasar del tope diario.
  * - "--forzar" ignora el horario (para pruebas).
  */
 if (PHP_SAPI !== 'cli') { http_response_code(403); exit; }
@@ -37,11 +37,14 @@ if ($forzar || $hora >= (int)wa_cfg('WA_HORA_ENVIO', 9)) {
 $lanzadas = wa_lanzar_programadas($db);
 if ($lanzadas) $salida['envios_masivos'] = $lanzadas;
 
-if ($forzar || ($hora >= 7 && $hora < (int)wa_cfg('WA_HORA_FIN', 21))) {
-    $salida['envio'] = wa_procesar_cola($db, (int)wa_cfg('WA_LOTE', 60));
+if ($forzar || wa_en_horario($db, $ahora)) {
+    // Cuántos salen en esta vuelta: N por minuto desde la vuelta anterior (Configuración)
+    $lote = wa_cupo_vuelta($db);
+    $salida['lote'] = $lote;
+    $salida['envio'] = wa_procesar_cola($db, $lote);
     // Invitaciones a contactos de bases externas, con lo que quede del lote y del tope diario
-    $resto = (int)wa_cfg('WA_LOTE', 60) - (int)($salida['envio']['enviados'] ?? 0);
-    if ($resto > 0 && wa_contactos_listo($db)) $salida['contactos'] = wa_contactos_procesar($db, $resto);
+    $resto = $lote - (int)($salida['envio']['enviados'] ?? 0);
+    if ($resto > 0 && wa_contactos_listo($db) && empty($salida['envio']['detenido'])) $salida['contactos'] = wa_contactos_procesar($db, $resto);
 } else {
     $salida['envio'] = 'fuera del horario de envío';
 }

@@ -348,7 +348,7 @@ function wa_contactos_procesar(PDO $db, int $max = 50): array
     if ((int)$db->query("SELECT GET_LOCK('wa_cola', 0)")->fetchColumn() !== 1) { $r['detenido'] = 'Otro envío está en curso.'; return $r; }
     try {
         $hoy = (int)$db->query('SELECT COUNT(*) FROM wa_mensajes WHERE enviado_at >= CURDATE()')->fetchColumn() + wa_contactos_enviados_hoy($db);
-        $cupo = max(0, (int)wa_cfg('WA_LIMITE_DIARIO', 250) - $hoy);
+        $cupo = max(0, wa_ritmo($db)['tope'] - $hoy);
         if ($cupo === 0) { $r['detenido'] = 'Se alcanzó el tope diario de envíos.'; return $r; }
 
         $lote = $db->query(
@@ -382,6 +382,7 @@ function wa_contactos_procesar(PDO $db, int $max = 50): array
                ->execute(['e' => $definitivo ? 'error' : 'en_cola', 'd' => mb_substr('(' . $res['codigo'] . ') ' . $res['detalle'], 0, 255), 'id' => $c['id']]);
             $definitivo ? $r['errores']++ : $r['reintentos']++;
             if (!$definitivo && in_array($res['codigo'], ['80007', '130429'], true)) { $r['detenido'] = 'Límite de velocidad de Meta: se reanuda en el próximo ciclo.'; break; }
+            if ($res['codigo'] === '131048') { $r['detenido'] = WA_FRENO_META; break; }   // el contacto sigue en cola
         }
     } finally {
         $db->query("SELECT RELEASE_LOCK('wa_cola')");

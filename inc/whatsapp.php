@@ -59,6 +59,97 @@ function wa_cfg(string $clave, $defecto = null)
     return defined($clave) && constant($clave) !== '' ? constant($clave) : $defecto;
 }
 
+/* ======================= Ritmo de envío ======================= */
+
+/** Aviso cuando Meta frena el número (131048): se para para no gastar la lista en errores. */
+const WA_FRENO_META = 'Meta frenó los envíos de este número (límite o reportes de spam). Se reanuda en el próximo ciclo; si sigue, baja el ritmo o el tope.';
+
+/** Límite diario de Meta por nivel del número (personas distintas en 24 h). */
+const WA_TIERS_META = ['TIER_50' => 50, 'TIER_250' => 250, 'TIER_1K' => 1000, 'TIER_2K' => 2000, 'TIER_10K' => 10000, 'TIER_100K' => 100000];
+
+/**
+ * Ritmo de envío: tope diario, mensajes por minuto y horario (hora de inicio y de fin).
+ * Lo que la dirección guarda en WhatsApp › Configuración manda sobre config.php
+ * (WA_LIMITE_DIARIO, WA_POR_MINUTO, WA_HORA_INICIO, WA_HORA_FIN).
+ */
+function wa_ritmo(PDO $db, bool $recargar = false): array
+{
+    static $cache = null;
+    if ($cache !== null && !$recargar) return $cache;
+    $r = [
+        'tope'       => (int)wa_cfg('WA_LIMITE_DIARIO', 250),
+        'por_minuto' => (int)wa_cfg('WA_POR_MINUTO', 12),   // 12 = los 60 cada 5 minutos de siempre
+        'inicio'     => (int)wa_cfg('WA_HORA_INICIO', 7),
+        'fin'        => (int)wa_cfg('WA_HORA_FIN', 21),
+    ];
+    try {
+        if (esquema_tiene($db, 'configuracion')) {
+            $st = $db->query("SELECT clave, valor FROM configuracion WHERE clave IN ('wa_limite_diario', 'wa_por_minuto', 'wa_hora_inicio', 'wa_hora_fin')");
+            $mapa = ['wa_limite_diario' => 'tope', 'wa_por_minuto' => 'por_minuto', 'wa_hora_inicio' => 'inicio', 'wa_hora_fin' => 'fin'];
+            foreach ($st->fetchAll(PDO::FETCH_KEY_PAIR) as $k => $v) if (is_numeric($v)) $r[$mapa[$k]] = (int)$v;
+        }
+    } catch (Throwable $e) { /* sin la tabla, lo de config.php */ }
+    return $cache = $r;
+}
+
+/** Guarda el ritmo desde el admin. Devuelve [ok, mensaje de error]. */
+function wa_ritmo_guardar(PDO $db, int $tope, int $porMinuto, int $inicio, int $fin): array
+{
+    if (!esquema_tiene($db, 'configuracion')) return [false, 'Primero pulsa "Actualizar plataforma" en la Vista rápida.'];
+    if ($tope < 1 || $tope > 100000) return [false, 'El tope diario va de 1 a 100.000 mensajes.'];
+    if ($porMinuto < 1 || $porMinuto > 60) return [false, 'Los mensajes por minuto van de 1 a 60.'];
+    if ($inicio < 0 || $inicio > 23 || $fin < 1 || $fin > 24 || $inicio >= $fin) return [false, 'La hora de inicio tiene que ser antes de la hora de fin.'];
+    $st = $db->prepare('INSERT INTO configuracion (clave, valor) VALUES (:c, :v) ON DUPLICATE KEY UPDATE valor = VALUES(valor)');
+    foreach (['wa_limite_diario' => $tope, 'wa_por_minuto' => $porMinuto, 'wa_hora_inicio' => $inicio, 'wa_hora_fin' => $fin] as $c => $v) {
+        $st->execute(['c' => $c, 'v' => (string)$v]);
+    }
+    wa_ritmo($db, true);
+    return [true, null];
+}
+
+/** ¿Es hora de enviar? (entre la hora de inicio y la de fin, en la zona horaria de la campaña) */
+function wa_en_horario(PDO $db, ?DateTimeImmutable $ahora = null): bool
+{
+    $ritmo = wa_ritmo($db);
+    $hora = (int)($ahora ?? new DateTimeImmutable('now', new DateTimeZone((string)wa_cfg('WA_ZONA_HORARIA', 'America/Bogota'))))->format('G');
+    return $hora >= $ritmo['inicio'] && $hora < $ritmo['fin'];
+}
+
+/** "5 a. m." / "9 p. m." / "12 m." */
+function wa_hora_texto(int $h): string
+{
+    if ($h === 24) return '12 de la noche';
+    $h %= 24;
+    if ($h === 0) return '12 a. m.';
+    if ($h === 12) return '12 m.';
+    return ($h > 12 ? $h - 12 : $h) . ($h < 12 ? ' a. m.' : ' p. m.');
+}
+
+/** "Salen entre las 5 a. m. y las 9 p. m., 4 por minuto, hasta 3.000 al día" */
+function wa_ritmo_texto(PDO $db): string
+{
+    $r = wa_ritmo($db);
+    return 'Salen entre las ' . wa_hora_texto($r['inicio']) . ' y las ' . wa_hora_texto($r['fin']) . ', ' . $r['por_minuto']
+         . ' por minuto, hasta ' . number_format($r['tope'], 0, ',', '.') . ' al día';
+}
+
+/**
+ * Cuántos mensajes puede enviar esta vuelta del proceso automático: los mensajes por
+ * minuto multiplicados por los minutos desde la vuelta anterior (con el cron cada
+ * minuto salen de a 4; cada 5 minutos, de a 20: el mismo ritmo).
+ */
+function wa_cupo_vuelta(PDO $db): int
+{
+    $porMinuto = max(1, wa_ritmo($db)['por_minuto']);
+    if (!esquema_tiene($db, 'configuracion')) return $porMinuto * 5;
+    $ultima = $db->query("SELECT valor FROM configuracion WHERE clave = 'wa_ultima_vuelta'")->fetchColumn();
+    $minutos = is_numeric($ultima) ? (time() - (int)$ultima) / 60 : 1;
+    $minutos = max(1, min(10, $minutos));   // tras una pausa larga no sale todo de golpe
+    $db->prepare("INSERT INTO configuracion (clave, valor) VALUES ('wa_ultima_vuelta', :v) ON DUPLICATE KEY UPDATE valor = VALUES(valor)")
+       ->execute(['v' => (string)time()]);
+    return (int)round($porMinuto * $minutos);
+}
+
 /** ¿Hay credenciales para enviar? */
 function wa_configurado(): bool
 {
@@ -288,8 +379,8 @@ function wa_resultado(array $r): array
     $e = $j['error'] ?? [];
     $codigo = (string)($e['code'] ?? $http);
     $detalle = trim(($e['error_data']['details'] ?? '') ?: ($e['message'] ?? 'Error desconocido'));
-    // Temporales: red, servidor de Meta caído o límites de velocidad
-    $temporales = ['red', '0', '1', '2', '4', '80007', '130429', '131000', '131016', '131056', '133004'];
+    // Temporales: red, servidor de Meta caído o límites (de velocidad, o 131048: Meta frenó el número por ahora)
+    $temporales = ['red', '0', '1', '2', '4', '80007', '130429', '131000', '131016', '131048', '131056', '133004'];
     return [
         'ok' => false, 'wamid' => null, 'codigo' => $codigo, 'detalle' => mb_substr($detalle, 0, 250),
         'reintentar'   => $http >= 500 || in_array($codigo, $temporales, true),
@@ -406,7 +497,7 @@ function wa_procesar_cola(PDO $db, int $max = 50): array
         );
         // El tope diario es uno solo: mensajes a la red + invitaciones a contactos
         $hoy = (int)$db->query("SELECT COUNT(*) FROM wa_mensajes WHERE enviado_at >= CURDATE()")->fetchColumn() + wa_contactos_enviados_hoy($db);
-        $cupo = max(0, (int)wa_cfg('WA_LIMITE_DIARIO', 250) - $hoy);
+        $cupo = max(0, wa_ritmo($db)['tope'] - $hoy);
         if ($cupo === 0) { $r['detenido'] = 'Se alcanzó el tope diario de envíos.'; return $r; }
 
         $lote = $db->query(
@@ -451,6 +542,7 @@ function wa_procesar_cola(PDO $db, int $max = 50): array
                              't' => $m['telefono'], 'p' => $m['plantilla'], 'id' => $m['id']]);
             $definitivo ? $r['errores']++ : $r['reintentos']++;
             if (!$definitivo && in_array($res['codigo'], ['80007', '130429'], true)) { $r['detenido'] = 'Límite de velocidad de Meta: se reanuda en el próximo ciclo.'; break; }
+            if ($res['codigo'] === '131048') { $r['detenido'] = WA_FRENO_META; break; }
         }
     } finally {
         $db->query("SELECT RELEASE_LOCK('wa_cola')");
