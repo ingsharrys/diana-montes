@@ -13,6 +13,7 @@ const CONV_TEXTOS_GRUPOS = [
     'whatsapp'     => ['Mensajes por WhatsApp', 'Lo que responde el número de WhatsApp cuando la persona toca Sí o No en el mensaje «¿Conversamos?». El botón abre el chat.'],
     'saludo'       => ['Saludo', 'Lo primero que dice Diana al abrir el chat.'],
     'nombre'       => ['Nombre', ''],
+    'celular'      => ['Celular', 'Solo cuando el chat se abre sin enlace personal (por ejemplo, desde un botón fijo en una plantilla): ahí no sabemos su número y hay que preguntarlo.'],
     'cedula'       => ['Cédula', 'Solo en el registro, y solo si la base de Excel no la traía.'],
     'cumple'       => ['Cumpleaños', ''],
     'genero'       => ['Género', 'Las opciones de respuesta son las mismas del formulario de registro.'],
@@ -24,7 +25,7 @@ const CONV_TEXTOS_GRUPOS = [
     'correo'       => ['Correo', 'Es opcional: la persona puede saltarlo.'],
     'sueno'        => ['Lo que sueña para Garzón', ''],
     'despedida'    => ['Despedida', ''],
-    'vencido'      => ['Enlace vencido', 'Cuando alguien abre un enlace que ya no sirve o no es válido.'],
+    'vencido'      => ['Enlace vencido', 'Cuando alguien abre un enlace personal que ya no sirve o no es válido. El botón abre este mismo chat desde cero.'],
 ];
 
 /**
@@ -39,8 +40,11 @@ const CONV_TEXTOS_TIPOS = [
     'ayuda' => ['Texto de ayuda', 60],
 ];
 
-/** Dónde aparece: r = registro (aún no está en la red) · d = ya está en la red · rd = en los dos. */
-const CONV_TEXTOS_DONDE = ['r' => 'Registro', 'd' => 'Ya en la red', 'rd' => 'Registro y ya en la red'];
+/**
+ * Dónde aparece: r = registro (aún no está en la red) · d = ya está en la red · rd = en los dos ·
+ * a = registro sin enlace personal (el chat abierto desde un botón o enlace fijo, sin llave).
+ */
+const CONV_TEXTOS_DONDE = ['r' => 'Registro', 'd' => 'Ya en la red', 'rd' => 'Registro y ya en la red', 'a' => 'Registro sin enlace personal'];
 
 /** clave => [sección, tipo, para qué es, texto original, dónde aparece] */
 const CONV_TEXTOS = [
@@ -51,6 +55,7 @@ const CONV_TEXTOS = [
     'wa_datos_boton'      => ['whatsapp', 'wabtn', 'Botón que abre el chat para confirmar datos', CONV_BOTON, ''],
     'wa_no'               => ['whatsapp', 'wa', 'Respuesta al «No»', CONV_TEXTO_NO, ''],
     // Saludo
+    'inicio_abierto'         => ['saludo', 'msg', 'Saludo cuando el chat se abre sin enlace personal (botón o enlace fijo)', '¡Hola! Soy Diana Montes 💜 Qué alegría que quieras conocerme. Son unas preguntas cortitas para que sigamos en contacto.', 'a'],
     'inicio_registro'        => ['saludo', 'msg', 'Saludo a quien se registra', '¡Qué bueno que estés aquí! 💜 Son unas preguntas cortitas para conocerte.', 'r'],
     'inicio_registro_nombre' => ['saludo', 'msg', 'Saludo a quien se registra y ya sabemos su nombre (base de Excel)', '¡Qué bueno que estés aquí, {primer}! 💜 Son unas preguntas cortitas para conocerte.', 'r'],
     'inicio_datos'           => ['saludo', 'msg', 'Saludo a quien ya está en la red', '¡Qué bueno que estés aquí, {primer}! 💜 Son unas preguntas cortitas.', 'd'],
@@ -65,6 +70,14 @@ const CONV_TEXTOS = [
     'nombre_corregir'      => ['nombre', 'btn', 'Botón para corregirlo', 'Corregirlo', 'd'],
     'nombre_corregir_pide' => ['nombre', 'msg', 'Si quiere corregirlo', 'Escríbeme tu nombre completo, por favor ✍️', 'd'],
     'nombre_ayuda'         => ['nombre', 'ayuda', 'Donde escribe el nombre', 'Nombres y apellidos', 'rd'],
+    // Celular (solo sin enlace personal)
+    'celular_pregunta'    => ['celular', 'msg', 'Pregunta por el celular', '¿Cuál es tu número de WhatsApp, {primer}? 📱 Por ahí te voy a escribir.', 'a'],
+    'celular_ayuda'       => ['celular', 'ayuda', 'Donde escribe el celular', '10 dígitos, ej. 3101234567', 'a'],
+    'celular_registrado'  => ['celular', 'msg', 'Si ese celular ya está en la red', 'Ese número ya está registrado en la red 💜 Si es de otra persona de tu familia, escribe tu propio número.', 'a'],
+    'celular_otro'        => ['celular', 'btn', 'Botón para escribir otro número', 'Escribir otro número', 'a'],
+    'celular_soy_yo'      => ['celular', 'btn', 'Botón «es mi número, ya estoy en la red»', 'Es mío, ya estoy en la red', 'a'],
+    'celular_ya_estas'    => ['celular', 'msg', 'Si dice que ya está en la red (ahí termina el chat)', '¡Qué alegría tenerte en la red, {primer}! 💜 En tu panel ves y actualizas tus datos: entra a *{sitio}/mi* con tu número de cédula.', 'a'],
+    'celular_panel_boton' => ['celular', 'btn', 'Botón que abre su panel', '🔐 Entrar a mi panel', 'a'],
     // Cédula
     'cedula_pregunta'   => ['cedula', 'msg', 'Pregunta por la cédula', '¿Cuál es tu número de cédula? Lo necesito para tu registro en la red.', 'r'],
     'cedula_ayuda'      => ['cedula', 'ayuda', 'Donde escribe la cédula', 'Solo números, sin puntos', 'r'],
@@ -119,17 +132,18 @@ const CONV_TEXTOS = [
     'despedida'       => ['despedida', 'msg', 'Invitación', 'Pronto te escribo para invitarte a nuestro próximo encuentro. Me haría muy feliz verte 💜', 'rd'],
     'despedida_firma' => ['despedida', 'msg', 'Firma', "Un abrazo,\n*Diana Montes*", 'rd'],
     'despedida_boton' => ['despedida', 'btn', 'Botón para volver a WhatsApp', '💬 Volver a WhatsApp', 'rd'],
+    'despedida_otra'  => ['despedida', 'btn', 'Botón para registrar a otra persona en el mismo celular', '➕ Registrar a otra persona', 'a'],
     // Enlace vencido
     'vencido_1'     => ['vencido', 'msg', 'Primer mensaje', '¡Hola! 💜', ''],
     'vencido_2'     => ['vencido', 'msg', 'Segundo mensaje', 'Este enlace ya no está activo o no es válido 😕', ''],
     'vencido_3'     => ['vencido', 'msg', 'Tercer mensaje', 'Responde *Sí* a mi mensaje en WhatsApp y te envío uno nuevo. Y si aún no haces parte de la red, puedes sumarte aquí:', ''],
-    'vencido_boton' => ['vencido', 'btn', 'Botón para registrarse', '💜 Quiero registrarme', ''],
+    'vencido_boton' => ['vencido', 'btn', 'Botón para registrarse (abre el chat desde cero)', '💜 Quiero registrarme', ''],
 ];
 
 /** Los dos botones de una misma pregunta tienen que ser distintos (el chat sabe cuál tocó por su texto). */
 const CONV_TEXTOS_PARES = [
     ['otra_vez_actualizar', 'otra_vez_bien'], ['nombre_si', 'nombre_corregir'], ['zona_sigue_si', 'zona_sigue_no'],
-    ['zona_vives_si', 'zona_vives_no'], ['autorizacion_si', 'autorizacion_no'],
+    ['zona_vives_si', 'zona_vives_no'], ['autorizacion_si', 'autorizacion_no'], ['celular_otro', 'celular_soy_yo'],
 ];
 
 /** Variables que se pueden usar: nombre => qué pone. */
@@ -142,7 +156,10 @@ const CONV_TEXTOS_VARIABLES = [
 ];
 
 /** Mensajes que salen antes de saber el nombre (no pueden usar {primer} ni {nombre}). */
-const CONV_TEXTOS_SIN_NOMBRE = ['inicio_registro', 'nombre_pregunta', 'cedula_registrada', 'vencido_1', 'vencido_2', 'vencido_3'];
+const CONV_TEXTOS_SIN_NOMBRE = ['inicio_abierto', 'inicio_registro', 'nombre_pregunta', 'cedula_registrada', 'vencido_1', 'vencido_2', 'vencido_3'];
+
+/** Mensajes que arma el servidor (no viajan con la página del chat). */
+const CONV_TEXTOS_SERVIDOR = ['cedula_registrada', 'celular_registrado'];
 
 function conv_textos_listo(PDO $db): bool
 {
@@ -193,7 +210,7 @@ function conv_texto_reemplazar(string $texto, array $vars): string
 /** Los textos que usa la página del chat (los de WhatsApp y los del servidor no viajan). */
 function conv_textos_chat(PDO $db): array
 {
-    return array_filter(conv_textos($db), fn($k) => CONV_TEXTOS[$k][0] !== 'whatsapp' && $k !== 'cedula_registrada', ARRAY_FILTER_USE_KEY);
+    return array_filter(conv_textos($db), fn($k) => CONV_TEXTOS[$k][0] !== 'whatsapp' && !in_array($k, CONV_TEXTOS_SERVIDOR, true), ARRAY_FILTER_USE_KEY);
 }
 
 /** Variables que puede llevar un texto (los botones y las ayudas no llevan). */
@@ -304,19 +321,25 @@ function conv_textos_flujos(): array
         ['u', 'Que los jóvenes tengan más oportunidades aquí en Garzón.'], ['b', 'sueno_gracias'],
         ['b', 'despedida_listo'], ['b', 'despedida'], ['b', 'despedida_firma'], ['enlace', 'despedida_boton'],
     ];
+    $nombre = [['b', 'nombre_pregunta'], ['ayuda', 'nombre_ayuda'], ['u', 'Ana María Pérez'], ['b', 'nombre_gusto']];
+    // Del registro, lo que sigue después del nombre (y del celular, si se pidió)
+    $registro = [
+        ['b', 'cedula_pregunta'], ['ayuda', 'cedula_ayuda'], ['u', '1075123456'],
+        ['b', 'cumple_pregunta'], ['u', '12 de mayo de 1990'], ['b', 'cumple_ok'],
+        ['b', 'genero_pregunta'], ['opciones', $generos, 0], ['u', $generos[0]],
+        ['b', 'zona_pregunta'], ['ayuda', 'zona_ayuda'], ['u', 'Centro'],
+        ['b', 'profesion_pregunta'], ['ayuda', 'profesion_ayuda'], ['u', 'Docente'],
+        ['b', 'autorizacion_intro'], ['enlace', 'autorizacion_enlace'],
+        ['b', 'autorizacion_pregunta'], ['botones', ['autorizacion_si', 'autorizacion_no'], 0], ['u', '@autorizacion_si'],
+        ['b', 'bienvenida'], ['b', 'bienvenida_gracias'], ['b', 'bienvenida_panel'], ['b', 'bienvenida_sector'],
+    ];
     return [
-        'registro' => ['Registro nuevo', 'Quien aún no está en la red toca el botón de WhatsApp y se registra aquí.', array_merge([
-            ['b', 'inicio_registro'],
-            ['b', 'nombre_pregunta'], ['ayuda', 'nombre_ayuda'], ['u', 'Ana María Pérez'], ['b', 'nombre_gusto'],
-            ['b', 'cedula_pregunta'], ['ayuda', 'cedula_ayuda'], ['u', '1075123456'],
-            ['b', 'cumple_pregunta'], ['u', '12 de mayo de 1990'], ['b', 'cumple_ok'],
-            ['b', 'genero_pregunta'], ['opciones', $generos, 0], ['u', $generos[0]],
-            ['b', 'zona_pregunta'], ['ayuda', 'zona_ayuda'], ['u', 'Centro'],
-            ['b', 'profesion_pregunta'], ['ayuda', 'profesion_ayuda'], ['u', 'Docente'],
-            ['b', 'autorizacion_intro'], ['enlace', 'autorizacion_enlace'],
-            ['b', 'autorizacion_pregunta'], ['botones', ['autorizacion_si', 'autorizacion_no'], 0], ['u', '@autorizacion_si'],
-            ['b', 'bienvenida'], ['b', 'bienvenida_gracias'], ['b', 'bienvenida_panel'], ['b', 'bienvenida_sector'],
-        ], $final)],
+        'registro' => ['Registro nuevo', 'Quien aún no está en la red toca el botón de WhatsApp y se registra aquí.',
+            array_merge([['b', 'inicio_registro']], $nombre, $registro, $final)],
+        'abierto' => ['Sin enlace personal', 'Quien abre el chat desde un botón o enlace fijo (sin su llave personal) se registra desde cero: también se le pregunta el celular.',
+            array_merge([['b', 'inicio_abierto']], $nombre,
+                [['b', 'celular_pregunta'], ['ayuda', 'celular_ayuda'], ['u', '3101234567']],
+                $registro, $final, [['enlace', 'despedida_otra']])],
         'datos' => ['Ya en la red', 'Quien ya está registrado confirma sus datos: solo se le pregunta lo que falta.', array_merge([
             ['b', 'inicio_datos'],
             ['b', 'nombre_confirmar'], ['botones', ['nombre_si', 'nombre_corregir'], 0], ['u', '@nombre_si'],
@@ -334,11 +357,14 @@ function conv_textos_flujos(): array
             ['b', 'inicio_registro_nombre'], ['b', 'zona_vives'], ['botones', ['zona_vives_si', 'zona_vives_no'], -1],
             ['nota', 'Su cédula ya está registrada en la red'],
             ['b', 'cedula_registrada'],
+            ['nota', 'Sin enlace personal: el celular que escribe ya está en la red'],
+            ['b', 'celular_registrado'], ['botones', ['celular_otro', 'celular_soy_yo'], 1], ['u', '@celular_soy_yo'],
+            ['b', 'celular_ya_estas'], ['enlace', 'celular_panel_boton'],
             ['nota', 'No autoriza el tratamiento de datos'],
             ['u', '@autorizacion_no'], ['b', 'no_autoriza'], ['b', 'no_autoriza_2'],
             ['nota', 'Ya estaba en la red (se registró por otro medio)'],
             ['b', 'ya_en_red'],
-            ['nota', 'El enlace venció o no es válido'],
+            ['nota', 'El enlace personal venció o no es válido (el botón abre el chat desde cero)'],
             ['b', 'vencido_1'], ['b', 'vencido_2'], ['b', 'vencido_3'], ['enlace', 'vencido_boton'],
         ]],
         'whatsapp' => ['Por WhatsApp', 'Respuestas automáticas en WhatsApp a los botones Sí / No del mensaje «¿Conversamos?».', [

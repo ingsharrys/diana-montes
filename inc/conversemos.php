@@ -413,6 +413,18 @@ function conv_registro_campo(PDO $db, string $campo, string $valor, array &$dato
             if ($e = error_nombre_persona($n)) return [false, $e];
             $datos['nombre'] = $n;
             return [true, $n];
+        case 'telefono':   // solo sin enlace personal: el número lo escribe la persona
+            $t = normalizar_celular($valor);
+            if ($e = error_celular($t)) return [false, $e];
+            $st = $db->prepare('SELECT 1 FROM simpatizantes WHERE telefono = :t LIMIT 1');
+            $st->execute(['t' => $t]);
+            if ($st->fetchColumn()) {
+                unset($datos['telefono']);
+                $n = (string)($datos['nombre'] ?? '');
+                return [false, conv_texto($db, 'celular_registrado', ['nombre' => $n, 'primer' => (string)strtok($n, ' ')]), 'registrado'];
+            }
+            $datos['telefono'] = $t;
+            return [true, $t];
         case 'documento':
             $d = normalizar_documento($valor);
             if ($e = error_documento($d)) return [false, $e];
@@ -449,14 +461,21 @@ function conv_lider_raiz(PDO $db): ?int
 
 /**
  * Crea el registro con lo respondido en el chat (ya autorizado el tratamiento de datos).
+ * $deConfianza: el celular viene del enlace que se le envió por WhatsApp. Sin enlace
+ * personal (false) el número lo escribió la persona: si ya está en la red no se le
+ * entrega el chat de datos de ese registro, ni se copian datos de la base de contactos.
  * Devuelve [ok, mensaje, llave del chat de datos].
  */
-function conv_registrar(PDO $db, array $inv, array $datos): array
+function conv_registrar(PDO $db, array $inv, array $datos, bool $deConfianza = true): array
 {
     foreach (['nombre', 'documento', 'fecha_nacimiento', 'genero', 'zona_id', 'profesion_id'] as $c) {
         if (empty($datos[$c])) return [false, 'Nos faltó un dato. Recarga la página para empezar de nuevo.', null];
     }
-    if (simpatizante_duplicado($db, $datos['documento'], $inv['telefono'])) {
+    if ($repetido = simpatizante_duplicado($db, $datos['documento'], $inv['telefono'])) {
+        if (!$deConfianza) {
+            $n = (string)$datos['nombre'];
+            return [false, conv_texto($db, $repetido === 'documento' ? 'cedula_registrada' : 'celular_registrado', ['nombre' => $n, 'primer' => (string)strtok($n, ' ')]), null];
+        }
         $token = conv_invitacion_a_datos($db, $inv);
         return $token ? [true, 'ya', $token] : [false, '¡Esa cédula ya está registrada en la red! 💜', null];
     }
@@ -470,8 +489,8 @@ function conv_registrar(PDO $db, array $inv, array $datos): array
             'zona_id' => $datos['zona_id'], 'profesion_id' => $datos['profesion_id'],
             'nivel' => 'simpatizante', 'lider_id' => $lider, 'referido_por' => null,
             'origen' => 'whatsapp',
-            // La dirección que traía la base de contactos (si la tenía)
-            'direccion' => $contacto['direccion'] ?? null,
+            // La dirección que traía la base de contactos (si la tenía y el número es de confianza)
+            'direccion' => $deConfianza ? ($contacto['direccion'] ?? null) : null,
             // Clave inicial = su cédula; el panel le pide cambiarla la primera vez que entra
             'clave_hash' => password_hash($datos['documento'], PASSWORD_DEFAULT), 'clave_cambiar' => 1,
         ]);
@@ -485,8 +504,29 @@ function conv_registrar(PDO $db, array $inv, array $datos): array
            ->execute(['s' => $nuevo['id'], 'id' => $contacto['id']]);
     }
     $db->prepare("INSERT INTO auditoria (usuario_id, accion, detalle, ip) VALUES (NULL, 'registro_whatsapp', :d, :ip)")
-       ->execute(['d' => 'Doc ' . substr($datos['documento'], 0, 3) . '··· por el chat de WhatsApp', 'ip' => $_SERVER['REMOTE_ADDR'] ?? '']);
+       ->execute(['d' => 'Doc ' . substr($datos['documento'], 0, 3) . '··· por el chat de WhatsApp' . ($deConfianza ? '' : ' (sin enlace personal)'),
+                  'ip' => $_SERVER['REMOTE_ADDR'] ?? '']);
     return [true, '', conv_invitacion_a_datos($db, $inv)];
+}
+
+/** ¿Se puede registrar desde el chat sin enlace personal? (hacen falta las invitaciones y el chat de datos) */
+function conv_abierto_listo(PDO $db): bool
+{
+    return conv_listo($db) && conv_invitacion_listo($db);
+}
+
+/**
+ * Registro desde el chat abierto sin enlace personal (un botón o enlace fijo, sin llave):
+ * con el celular que escribió la persona se crea su invitación y se registra como en el
+ * chat de "Quiero conocerte", pero sin confiar en ese número. Devuelve [ok, mensaje, llave].
+ */
+function conv_registrar_abierto(PDO $db, array $datos): array
+{
+    if (empty($datos['telefono']) || error_celular((string)$datos['telefono'])) return [false, 'Nos faltó tu celular. Recarga la página para empezar de nuevo.', null];
+    if (!conv_abierto_listo($db)) return [false, 'El registro no está disponible en este momento. Intenta más tarde.', null];
+    $inv = conv_por_invitacion($db, conv_invitacion($db, (string)$datos['telefono']));
+    if (!$inv) return [false, 'No pude guardar eso ahora 😕 Intenta de nuevo en un momento.', null];
+    return conv_registrar($db, $inv, $datos, false);
 }
 
 /* ======================= La conversación que ya hubo en WhatsApp ======================= */

@@ -1,12 +1,17 @@
 <?php
 /**
- * /conversemos/ — Chat con aspecto de WhatsApp. Dos modos:
+ * /conversemos/ — Chat con aspecto de WhatsApp. Tres modos:
  *
  * ?t=LLAVE  Confirmar datos: llega a quien ya está en la red y respondió "Sí"
  *           al mensaje "¿Conversamos?". Pregunta solo lo que falta.
  * ?r=LLAVE  Registro ("Quiero conocerte"): llega a un celular que aún no está
  *           en la red. Su número ya viene del enlace; se le pregunta el resto,
  *           se pide la autorización de datos y se crea el registro.
+ * Sin llave Registro desde cero (un botón o enlace fijo en una plantilla, sin
+ *           parámetros): se pregunta todo, también el celular. Como ese número
+ *           lo escribe la persona, si ya está en la red no se muestra nada de
+ *           ese registro. ?nuevo=1 empieza de cero aunque haya una llave guardada
+ *           (registrar a otra persona en el mismo celular, o tras un enlace vencido).
  *
  * Cada respuesta se revisa en el servidor y, si hay un error, Diana lo explica
  * en el chat. GET -> la página. POST (JSON) -> {campo, valor, csrf}.
@@ -21,6 +26,10 @@ header('X-Frame-Options: DENY');
 
 $db = Core\Database::conexion();
 date_default_timezone_set((string)wa_cfg('WA_ZONA_HORARIA', 'America/Bogota'));
+
+// Empezar de cero: se olvida la llave guardada y lo que se había respondido
+if (isset($_GET['nuevo'])) unset($_SESSION['conv_t'], $_SESSION['conv_r'], $_SESSION['conv_reg']);
+$conLlave = isset($_GET['t']) || isset($_GET['r']);   // el enlace traía una llave (aunque no sirva)
 
 /* Las llaves viajan en el enlace solo la primera vez: luego quedan en la sesión y se quitan de la barra */
 foreach (['t' => 'conv_t', 'r' => 'conv_r'] as $param => $clave) {
@@ -38,6 +47,10 @@ if ($invitacion && ($t = conv_invitacion_a_datos($db, $invitacion))) {
 }
 $token = (string)($_SESSION['conv_t'] ?? '');
 $persona = $token !== '' ? conv_por_token($db, $token) : null;
+// Una llave vencida o que no existe se olvida: la próxima visita sin llave empieza el registro desde cero
+if (!$persona && !$invitacion) unset($_SESSION['conv_t'], $_SESSION['conv_r']);
+// Sin llave (botón o enlace fijo): registro desde cero, preguntando también el celular
+$abierto = !$persona && !$invitacion && !$conLlave && conv_abierto_listo($db);
 
 /** Lo que el chat necesita para preguntar: datos de la persona y las listas. */
 function conv_paquete(PDO $db, ?array $persona): array
@@ -59,7 +72,9 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         echo json_encode(['ok' => $ok, 'msg' => $msg] + $extra, JSON_UNESCAPED_UNICODE);
         exit;
     };
-    if (!$persona && !$invitacion) $responder(false, 'Este enlace ya no está activo. Responde "Sí" a mi mensaje en WhatsApp y te envío uno nuevo.', 403);
+    // Sin llave solo se acepta si la página se abrió en el modo desde cero
+    $abierto = $abierto && !empty($_SESSION['conv_abierto']);
+    if (!$persona && !$invitacion && !$abierto) $responder(false, 'Este enlace ya no está activo. Responde "Sí" a mi mensaje en WhatsApp y te envío uno nuevo.', 403);
     if (!hash_equals((string)($_SESSION['conv_csrf'] ?? ''), (string)($in['csrf'] ?? ''))) $responder(false, 'La página estuvo abierta mucho tiempo. Recárgala, por favor.', 403);
     $_SESSION['conv_n'] = ($_SESSION['conv_n'] ?? 0) + 1;
     if ($_SESSION['conv_n'] > 150) $responder(false, 'Recibí muchas respuestas seguidas. Intenta de nuevo más tarde.', 429);
@@ -73,12 +88,19 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         // Registro: cada respuesta se revisa y queda en la sesión hasta la autorización
         $reg = $_SESSION['conv_reg'] ?? [];
         if ($campo === 'registrar') {
-            [$ok, $msg, $t] = conv_registrar($db, $invitacion, $reg);
+            // Como en el formulario de la página: un registro cada 30 segundos por navegador
+            if ($abierto && isset($_SESSION['ultimo_registro']) && time() - $_SESSION['ultimo_registro'] < 30) {
+                $responder(false, 'Espera unos segundos y vuelve a intentarlo, por favor 🙏', 429);
+            }
+            [$ok, $msg, $t] = $abierto ? conv_registrar_abierto($db, $reg) : conv_registrar($db, $invitacion, $reg);
             if (!$ok) $responder(false, $msg);
+            if ($abierto) $_SESSION['ultimo_registro'] = time();
             $_SESSION['conv_t'] = $t;
             unset($_SESSION['conv_r'], $_SESSION['conv_reg']);
             $responder(true, $msg, 200, ['persona' => conv_paquete($db, conv_por_token($db, $t))]);
         }
+        if ($campo === 'telefono' && !$abierto) $responder(false, 'Pregunta no válida.');   // con enlace, el celular ya se sabe
+        if ($campo === 'contacto' && !$invitacion) $responder(false, 'Pregunta no válida.');   // solo con el enlace de una invitación
         if ($campo === 'contacto') {
             // Contacto de una base externa: su nombre y su cédula se toman de la base (la cédula nunca viaja al navegador)
             $c = wa_contacto_por_telefono($db, (string)$invitacion['telefono']);
@@ -106,7 +128,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 
 /* ---------- GET: la página ---------- */
 if (empty($_SESSION['conv_csrf'])) $_SESSION['conv_csrf'] = bin2hex(random_bytes(16));
-$modo = $persona ? 'datos' : ($invitacion ? 'registro' : null);
+$modo = $persona ? 'datos' : ($invitacion ? 'registro' : ($abierto ? 'abierto' : null));
+$_SESSION['conv_abierto'] = $abierto;
 $datos = null;
 if ($persona) {
     $db->prepare('UPDATE wa_conversemos SET abierto_at = NOW() WHERE id = :id AND abierto_at IS NULL')->execute(['id' => $persona['conv_id']]);
@@ -114,6 +137,9 @@ if ($persona) {
 } elseif ($invitacion) {
     $db->prepare('UPDATE wa_invitaciones SET abierto_at = NOW() WHERE id = :id AND abierto_at IS NULL')->execute(['id' => $invitacion['id']]);
     $datos = conv_paquete($db, null) + ['contacto' => conv_contacto_para_chat($db, (string)$invitacion['telefono'])];
+} elseif ($abierto) {
+    $_SESSION['conv_reg'] = [];   // el chat empieza de cero: nada de un intento anterior
+    $datos = conv_paquete($db, null);
 }
 $L = legal_datos($db);
 $wa = preg_replace('/\D/', '', (string)$L['legal_telefono']);
@@ -136,6 +162,8 @@ if ($historial) {
 }
 $config = ['csrf' => $_SESSION['conv_csrf'], 'modo' => $modo, 'persona' => $datos, 'whatsapp' => strlen($wa) >= 12 ? "https://wa.me/$wa" : null,
            'sitio' => conv_sitio_corto(), 'historial' => $historial,
+           // Registrarse desde cero (enlace vencido o "registrar a otra persona"); sin las tablas, el formulario de la página
+           'nuevo' => conv_abierto_listo($db) ? '/conversemos/?nuevo=1' : '/#sumate',
            'textos' => conv_textos_chat($db)];   // lo que dice Diana (Admin › WhatsApp › Textos del chat)
 ?>
 <!doctype html>
@@ -364,9 +392,9 @@ function escribir(op = {}) {
     }
     cambiarEntrada(op.tipo === 'largo' ? 'textarea' : 'input');
     if (entrada.tagName === 'INPUT') {
-      entrada.type = { date: 'date', email: 'email', clave: 'password' }[op.tipo] || 'text';
-      entrada.inputMode = { email: 'email', numero: 'numeric' }[op.tipo] || 'text';
-      entrada.autocomplete = 'off';
+      entrada.type = { date: 'date', email: 'email', clave: 'password', tel: 'tel' }[op.tipo] || 'text';
+      entrada.inputMode = { email: 'email', numero: 'numeric', tel: 'tel' }[op.tipo] || 'text';
+      entrada.autocomplete = op.tipo === 'tel' ? 'tel-national' : 'off';
       if (op.tipo === 'date') { entrada.max = new Date().toISOString().slice(0, 10); entrada.min = '1915-01-01'; }
     }
     entrada.disabled = false; entrada.value = op.valor || ''; entrada.placeholder = op.placeholder || 'Escribe aquí…';
@@ -506,12 +534,13 @@ async function conversar() {
   historial();
   await espera(700);
   if (CFG.modo === 'registro') return registro(CFG.persona);
+  if (CFG.modo === 'abierto') return abierto(CFG.persona);
   const p = CFG.persona;
   if (!p) {
     await bot(t('vencido_1'));
     await bot(t('vencido_2'));
     await bot(t('vencido_3'));
-    enlace(t('vencido_boton'), '/#sumate');
+    enlace(t('vencido_boton'), CFG.nuevo);   // abre este mismo chat desde cero
     document.getElementById('pie').classList.add('oculto');
     return;
   }
@@ -617,11 +646,48 @@ async function registro(p) {
     await bot(t('inicio_registro_nombre'));
   } else {
     await bot(t('inicio_registro'));
-    await bot(t('nombre_pregunta'));
-    nombre = await preguntar('nombre', { placeholder: t('nombre_ayuda') });
-    Object.assign(ctx, { primer: nombre.split(' ')[0], nombre });
-    await bot(t('nombre_gusto'));
+    await preguntarNombre();
   }
+  return registroResto(p, c, conCedula);
+}
+
+async function preguntarNombre() {
+  await bot(t('nombre_pregunta'));
+  const nombre = await preguntar('nombre', { placeholder: t('nombre_ayuda') });
+  Object.assign(ctx, { primer: nombre.split(' ')[0], nombre });
+  await bot(t('nombre_gusto'));
+}
+
+/**
+ * Sin enlace personal (un botón o enlace fijo, sin llave): registro desde cero.
+ * Se pregunta también el celular; si ya está en la red, no se sigue con ese número.
+ */
+async function abierto(p) {
+  await bot(t('inicio_abierto'));
+  await preguntarNombre();
+  await bot(t('celular_pregunta'));
+  for (;;) {
+    const v = await escribir({ tipo: 'tel', placeholder: t('celular_ayuda') });
+    const m = yo(v);
+    const r = await guardar('telefono', v);
+    if (r.ok) { m.visto(); break; }
+    await bot(r.msg || 'Mmm, revisemos ese número otra vez.');
+    if (r.fin !== 'registrado') continue;
+    // Ese número ya está en la red: escribe otro (por ejemplo, el de un familiar) o es el suyo
+    const esMio = t('celular_soy_yo');
+    const b = await botones([t('celular_otro'), esMio]);
+    yo(b).visto();
+    if (b === esMio) {
+      await bot(t('celular_ya_estas'));
+      enlace(t('celular_panel_boton'), '/mi/');
+      return terminarSinGuardar();
+    }
+  }
+  return registroResto(p, {}, false);
+}
+
+/** Del registro, lo que sigue después del nombre: cédula, cumpleaños, género, barrio, profesión y autorización. */
+async function registroResto(p, c, conCedula) {
   const primer = ctx.primer;
 
   if (!conCedula) await bot(t('cedula_pregunta'));
@@ -702,6 +768,7 @@ async function despedida(p, guardado) {
   await bot(t('despedida_firma'));
   document.getElementById('pie').classList.add('oculto');
   if (CFG.whatsapp) enlace(t('despedida_boton'), CFG.whatsapp);
+  if (CFG.modo === 'abierto') enlace(t('despedida_otra'), CFG.nuevo);   // por ejemplo, alguien de su familia
 }
 
 conversar();
