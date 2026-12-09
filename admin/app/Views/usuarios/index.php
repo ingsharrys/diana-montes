@@ -1,5 +1,5 @@
 <div class="toolbar">
-  <span class="muted">Los líderes entran solo por invitación: crea aquí su acceso y comparte su enlace de red.</span>
+  <span class="muted">Los líderes entran solo por invitación: crea aquí su acceso y comparte su enlace de panel.</span>
   <span class="spacer"></span>
   <a class="btn btn-gold" href="<?= url('usuarios/crear') ?>">＋ Invitar al equipo</a>
 </div>
@@ -8,7 +8,7 @@
   <h3>Equipo de campaña <span class="tag tag-grey"><?= count($lista) ?> usuarios</span></h3>
   <div class="tbl-wrap">
   <table>
-    <tr><th>Nombre</th><th>Rol</th><th>Zona</th><th>Red / enlace de invitación</th><th>Vinculados</th><th>Meta</th><th>Estado</th><th>Acciones</th></tr>
+    <tr><th>Nombre</th><th>Rol</th><th>Zona</th><th>Panel / enlace de invitación</th><th>Vinculados</th><th>Meta</th><th>Estado</th><th>Acciones</th></tr>
     <?php foreach ($lista as $u): ?>
     <tr>
       <td><b><?= e($u['nombre']) ?></b><br><span class="muted small"><?= e($u['email']) ?></span></td>
@@ -38,7 +38,7 @@
     <?php endforeach; ?>
   </table>
   </div>
-  <p class="muted small">🔒 Las contraseñas temporales se muestran una sola vez al crearlas. El enlace de invitación registra simpatizantes directamente en la red de cada líder.</p>
+  <p class="muted small">🔒 Las contraseñas temporales se muestran una sola vez al crearlas. El enlace de invitación registra simpatizantes directamente en el panel de cada líder.</p>
 </div>
 
 <script>

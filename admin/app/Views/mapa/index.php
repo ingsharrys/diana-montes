@@ -1,6 +1,6 @@
 <?php if (!$activa): ?>
 <div class="card">
-  <h3>Mapa de la red</h3>
+  <h3>Mapa de la panel</h3>
   <p class="muted">El mapa se habilita cuando la dirección actualiza la plataforma desde la Vista rápida.</p>
 </div>
 <?php else: ?>

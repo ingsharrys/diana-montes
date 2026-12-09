@@ -105,7 +105,7 @@ final class EquipoApi
         $st = $db->prepare($sql);
         $st->execute($p);
         $r = $st->fetch(PDO::FETCH_ASSOC);
-        if (!$r) Nucleo::error('Simpatizante no encontrado o no es de tu red.', 404);
+        if (!$r) Nucleo::error('Simpatizante no encontrado.', 404);
         $puntos = red_puntos_fila($r);
         Nucleo::ok(['simpatizante' => [
             'id' => (int)$r['id'], 'nombre' => $r['nombre'],
@@ -190,7 +190,7 @@ final class EquipoApi
         $id = (int)($in['id'] ?? 0);
         $sim = $m->porIdBasico($id);
         if (!$sim) Nucleo::error('Simpatizante no encontrado.', 404);
-        if (($lider = self::soloLider($s)) && (int)$sim['lider_id'] !== $lider) Nucleo::error('Ese simpatizante no es de tu red.', 403);
+        if (($lider = self::soloLider($s)) && (int)$sim['lider_id'] !== $lider) Nucleo::error('Ese simpatizante no es de tu panel.', 403);
         $puestoId = (int)($in['puesto_id'] ?? 0) ?: null;
         $mesa = preg_replace('/\D/', '', (string)($in['mesa'] ?? '')) ?: null;
         $nivel = (string)($in['nivel'] ?? '');

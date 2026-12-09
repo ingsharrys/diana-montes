@@ -32,7 +32,7 @@ export class MiInicioPage {
 
   async compartir() {
     const d = this.d(); if (!d) return;
-    try { await Share.share({ title: 'Súmate a la red de Diana', text: d.textoInvitacion, dialogTitle: 'Invitar a la red' }); }
+    try { await Share.share({ title: 'Súmate al panel de Diana', text: d.textoInvitacion, dialogTitle: 'Invitar a la panel' }); }
     catch { await this.copiar(); }
   }
   invitarWhatsapp() { const d = this.d(); if (d) void abrir('https://wa.me/?text=' + encodeURIComponent(d.textoInvitacion)); }

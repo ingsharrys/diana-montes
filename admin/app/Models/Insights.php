@@ -213,7 +213,7 @@ class Insights extends Model
         $grupoDe = [];          // usuario_id => índice de color (0-7) o -1
         if ($this->lider !== null) {
             $yo = $this->consultarUno('SELECT nombre FROM usuarios WHERE id = :id', ['id' => $this->lider]);
-            $raiz = $agregar('u' . $this->lider, $yo['nombre'] ?? 'Mi red', 'raiz', 0);
+            $raiz = $agregar('u' . $this->lider, $yo['nombre'] ?? 'Mi panel', 'raiz', 0);
             $grupoDe[$this->lider] = 0;
         } else {
             $cand = $this->consultarUno("SELECT nombre FROM usuarios WHERE rol = 'direccion' ORDER BY id LIMIT 1");
@@ -225,7 +225,7 @@ class Insights extends Model
             // La dirección ES la raíz: quienes entran directo forman la "red directa" (color 1)
             $direccion = array_map('intval', array_column($this->consultar("SELECT id FROM usuarios WHERE rol = 'direccion'"), 'id'));
             foreach ($direccion as $d) { $indice['u' . $d] = $raiz; $grupoDe[$d] = 0; }
-            $leyenda[] = ['nombre' => 'Red directa de ' . strtok($cand['nombre'] ?? 'la campaña', ' '), 'g' => 0, 'ids' => $direccion];
+            $leyenda[] = ['nombre' => 'panel directo de ' . strtok($cand['nombre'] ?? 'la campaña', ' '), 'g' => 0, 'ids' => $direccion];
 
             // Solo quien tiene red (o es líder/coordinador) aparece; el color sigue al
             // miembro por su id (fijo): posiciones 2-8 de la paleta y el resto en gris.

@@ -10,7 +10,7 @@ $urlSinPuesto = url('simpatizantes/verificar') . ((defined('USE_REWRITE') && USE
 
 <div class="grid g3">
   <section class="card">
-    <h3><?= $soloLider ? 'Votos seguros de tu red' : 'Votos seguros vs. meta para ganar' ?></h3>
+    <h3><?= $soloLider ? 'Votos seguros de tu panel' : 'Votos seguros vs. meta para ganar' ?></h3>
     <p class="hero-num" style="margin:6px 0 2px;text-align:left"><?= num($totales['seguros']) ?>
       <?php if ($metaVotos): ?><span class="muted" style="font-size:18px">/ <?= num($metaVotos) ?></span><?php endif; ?></p>
     <?php if ($avanceTotal !== null): ?>
@@ -45,7 +45,7 @@ $urlSinPuesto = url('simpatizantes/verificar') . ((defined('USE_REWRITE') && USE
       <p class="hero-num" style="margin:6px 0 2px;text-align:left"><?= num($metaVotos) ?></p>
       <p class="muted small">definida por la dirección</p>
     <?php else: ?>
-      <p class="muted small"><?= $soloLider ? 'En esta vista ves los votos de tu red por puesto.' : 'La dirección aún no la define.' ?></p>
+      <p class="muted small"><?= $soloLider ? 'En esta vista ves los votos de tu panel por puesto.' : 'La dirección aún no la define.' ?></p>
     <?php endif; ?>
   </section>
 </div>

@@ -103,8 +103,8 @@ class SimpatizantesController extends Controller
         if (!$s) $responder(false, 'Simpatizante no encontrado.');
         // El líder solo puede tocar su propia red
         if (Auth::tieneRol('lider') && (int)$s['lider_id'] !== Auth::id()) {
-            Auditoria::registrar('acceso_denegado', 'Intento de editar simpatizante #' . (int)$id . ' de otra red');
-            $responder(false, 'Ese simpatizante no es de tu red.');
+            Auditoria::registrar('acceso_denegado', 'Intento de editar simpatizante #' . (int)$id . ' de otro panel');
+            $responder(false, 'Ese simpatizante no es de tu panel.');
         }
 
         $puestoId = (int)($_POST['puesto_id'] ?? 0) ?: null;
@@ -147,7 +147,7 @@ class SimpatizantesController extends Controller
         if (!red_portal_listo($db)) { \Core\Session::flash('error', 'Primero pulsa "Actualizar plataforma" en Inicio.'); $this->redirigir('simpatizantes'); }
 
         $s = (new Simpatizante())->paraClave((int)$id, Auth::tieneRol('lider') ? Auth::id() : null);
-        if (!$s) { \Core\Session::flash('error', 'Ese simpatizante no es de tu red.'); $this->redirigir('simpatizantes'); }
+        if (!$s) { \Core\Session::flash('error', 'Ese simpatizante no es de tu panel.'); $this->redirigir('simpatizantes'); }
 
         $clave = red_clave_temporal();
         red_guardar_clave($db, (int)$s['id'], $clave, true);
@@ -301,7 +301,7 @@ class SimpatizantesController extends Controller
     {
         $db = \Core\Database::conexion();
         $esLider = Auth::tieneRol('lider');
-        if ($invita === '') return [null, null, 'Elige quién lo invita (o «' . ($esLider ? 'Directo a mi red' : 'Red directa de Diana') . '»).'];
+        if ($invita === '') return [null, null, 'Elige quién lo invita (o «' . ($esLider ? 'Directo a mi panel' : 'Panel directo de Diana') . '»).'];
         $promotor = null;
         if ($invita !== '0') {
             $promotor = ctype_digit($invita) ? (promotor_lista_vincular($db, $esLider ? Auth::id() : null, (int)$invita)[0] ?? null) : null;
@@ -309,7 +309,7 @@ class SimpatizantesController extends Controller
         }
         $lider = $esLider ? Auth::id()
                : ($promotor && $promotor['lider_activo'] ? (int)$promotor['lider_id'] : promotor_lider_raiz($db));
-        if (!$lider) return [null, null, 'No hay un líder para la red directa de Diana: revisa LIDER_RAIZ_REF en la configuración.'];
+        if (!$lider) return [null, null, 'No hay un líder para el panel directo de Diana: revisa LIDER_RAIZ_REF en la configuración.'];
         return [$promotor ? (int)$promotor['id'] : null, $lider, null];
     }
 }

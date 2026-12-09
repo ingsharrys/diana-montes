@@ -105,8 +105,8 @@ if (!$consent) error_campo('consentimiento', 'Para registrarte necesitamos tu au
 /* Duplicados */
 // Duplicados: ni el documento ni el celular pueden repetirse
 function salir_duplicado(?string $campo): void {
-    if ($campo === 'documento') error_campo('documento', '¡Este documento ya está registrado en la red! Gracias por acompañarnos.');
-    if ($campo === 'telefono')  error_campo('telefono', 'Este celular ya está registrado en la red. Si es de otra persona de tu familia, usa tu propio número.');
+    if ($campo === 'documento') error_campo('documento', '¡Este documento ya está registrado! Gracias por acompañarnos.');
+    if ($campo === 'telefono')  error_campo('telefono', 'Este celular ya está registrado. Si es de otra persona de tu familia, usa tu propio número.');
 }
 salir_duplicado(simpatizante_duplicado($db, $documento, $telefono));
 
@@ -115,7 +115,7 @@ salir_duplicado(simpatizante_duplicado($db, $documento, $telefono));
    La raíz se busca por su codigo_ref (LIDER_RAIZ_REF), nunca por un ID fijo. */
 $liderId = null;
 $referidoPor = null;
-$liderNombre = 'Red directa de Diana';
+$liderNombre = 'Equipo de Diana';
 if ($ref !== '' && ($invita = promotor_resolver_ref($db, $ref))) {
     $liderId     = $invita['lider_id'];
     $referidoPor = $invita['referido_por'];
@@ -150,7 +150,7 @@ $promotor = $nuevo['token'] ? ['codigo' => $nuevo['codigo'], 'token' => $nuevo['
 $db->prepare('INSERT INTO auditoria (usuario_id, accion, detalle, ip)
               VALUES (NULL, \'registro_landing\', :d, :ip)')
    ->execute([
-       'd'  => 'Doc ' . substr($documento, 0, 3) . '··· vía ' . ($ref ?: 'red directa'),
+       'd'  => 'Doc ' . substr($documento, 0, 3) . '··· vía ' . ($ref ?: 'equipo'),
        'ip' => $_SERVER['REMOTE_ADDR'] ?? '',
    ]);
 

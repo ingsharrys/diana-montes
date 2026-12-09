@@ -109,7 +109,7 @@ class TareasController extends Controller
             if (!$ids) $e['modo'] = 'Nadie cumple ese segmento todavía. Cambia el nivel, la zona o el líder.';
         } elseif (!$e && $v['modo'] === 'personas') {
             [$ids, $faltan] = $m->porDocumentos($v['personas'], $this->alcance());
-            if ($faltan) $e['personas'] = 'No encontramos ' . (Auth::tieneRol('lider') ? 'en tu red ' : '') . 'estos documentos o celulares: ' . implode(', ', array_slice($faltan, 0, 10)) . '.';
+            if ($faltan) $e['personas'] = 'No encontramos ' . (Auth::tieneRol('lider') ? 'en tu panel ' : '') . 'estos documentos o celulares: ' . implode(', ', array_slice($faltan, 0, 10)) . '.';
             elseif (!$ids) $e['personas'] = 'Escribe al menos un documento o celular.';
         }
         if ($e) { $this->formulario($e, $v); return; }

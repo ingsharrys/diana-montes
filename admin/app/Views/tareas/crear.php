@@ -1,6 +1,6 @@
 <?php $err = fn($k) => isset($errores[$k]) ? '<em>' . e($errores[$k]) . '</em>' : ''; $cls = fn($k) => isset($errores[$k]) ? 'has-error' : ''; ?>
 <div class="card card-form">
-  <h3>Nueva tarea para la red</h3>
+  <h3>Nueva tarea para el panel</h3>
   <p class="muted">Ejemplos: <i>Organiza una reunión en tu casa</i>, <i>Convoca 10 vecinos al evento del sábado</i>, <i>Puerta a puerta en tu cuadra</i>, <i>Llama a 20 personas de tu lista</i>.</p>
 
   <form method="post" action="<?= url('tareas/guardar') ?>" novalidate data-validar>
@@ -76,14 +76,14 @@
         </label>
         <?php if ($lideres): ?>
         <label class="field">
-          <span>Red del líder</span>
+          <span>Panel del líder</span>
           <select name="lider_id">
             <option value="">Todos los líderes</option>
             <?php foreach ($lideres as $l): ?><option value="<?= (int)$l['id'] ?>" <?= (int)($v['lider_id'] ?? 0) === (int)$l['id'] ? 'selected' : '' ?>><?= e($l['nombre']) ?></option><?php endforeach; ?>
           </select>
         </label>
         <?php else: ?>
-        <p class="muted small" style="align-self:end">Solo personas de tu red.</p>
+        <p class="muted small" style="align-self:end">Solo personas de tu panel.</p>
         <?php endif; ?>
       </div>
 

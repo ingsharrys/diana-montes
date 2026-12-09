@@ -1,6 +1,6 @@
 <div class="card card-form">
   <h3>Invitar a un miembro del equipo</h3>
-  <p class="muted">Al guardar se genera su <b>contraseña temporal</b> (se muestra una sola vez) y su <b>enlace de red</b> para registrar simpatizantes.</p>
+  <p class="muted">Al guardar se genera su <b>contraseña temporal</b> (se muestra una sola vez) y su <b>enlace de panel</b> para registrar simpatizantes.</p>
 
   <form method="post" action="<?= url('usuarios/guardar') ?>" novalidate data-validar>
     <?= \Core\Csrf::campo() ?>

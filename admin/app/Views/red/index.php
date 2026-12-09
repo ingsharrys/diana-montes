@@ -3,24 +3,24 @@ $sep = defined('USE_REWRITE') && USE_REWRITE === false ? '&' : '?';
 $niveles = array_map(fn($n) => ['min' => $n[0], 'nombre' => $n[1], 'emoji' => $n[2]], PROMOTOR_NIVELES);
 ?>
 <section class="card red-guia">
-  <h3>Cómo leer la red</h3>
+  <h3>Cómo leer el panel</h3>
   <div class="red-guia-items">
-    <div><span class="g-ico raiz"></span><p><b>El centro</b> es <?= $esLider ? 'tu red como líder' : 'la campaña' ?>. Alrededor está el equipo (líderes y coordinadores) con su nombre.</p></div>
+    <div><span class="g-ico raiz"></span><p><b>El centro</b> es <?= $esLider ? 'tu panel como líder' : 'la campaña' ?>. Alrededor está el equipo (líderes y coordinadores) con su nombre.</p></div>
     <div><span class="g-ico punto"></span><p><b>Cada punto es una persona.</b> La línea la une con <b>quien la trajo</b>: el líder que la registró o el simpatizante que la invitó con su enlace.</p></div>
-    <div><span class="g-ico grande"></span><p><b>Los puntos grandes con nombre</b> son <b>promotores</b>: personas que ya invitaron gente. Entre más grande, más grande es su red.</p></div>
-    <div><span class="g-ico capas">1·2·3</span><p><b>Capas:</b> la capa 1 la registró el equipo; la capa 2 son invitados de la capa 1, y así. Más capas = la red crece sola.</p></div>
+    <div><span class="g-ico grande"></span><p><b>Los puntos grandes con nombre</b> son <b>promotores</b>: personas que ya invitaron gente. Entre más grande, más grande es su panel.</p></div>
+    <div><span class="g-ico capas">1·2·3</span><p><b>Capas:</b> la capa 1 la registró el equipo; la capa 2 son invitados de la capa 1, y así. Más capas = el panel crece solo.</p></div>
   </div>
   <div class="red-cifras" id="rCifras"></div>
 </section>
 
 <?php if (count($grafo['nodos']) <= 1): ?>
-  <section class="card"><p class="muted vacio">Aún no hay simpatizantes para dibujar la red. Comparte tu enlace de invitación desde Simpatizantes.</p></section>
+  <section class="card"><p class="muted vacio">Aún no hay simpatizantes para dibujar la panel. Comparte tu enlace de invitación desde Simpatizantes.</p></section>
 <?php else: ?>
 <div class="red-layout">
   <section class="card red-principal">
     <div class="red-barra">
       <div class="red-buscar">
-        <input type="search" id="rBuscar" placeholder="Buscar a una persona…" autocomplete="off" aria-label="Buscar a una persona en la red">
+        <input type="search" id="rBuscar" placeholder="Buscar a una persona…" autocomplete="off" aria-label="Buscar a una persona en la panel">
         <ul id="rResultados" class="red-resultados" hidden></ul>
       </div>
       <div class="red-modos" role="group" aria-label="Colorear por">
@@ -38,7 +38,7 @@ $niveles = array_map(fn($n) => ['min' => $n[0], 'nombre' => $n[1], 'emoji' => $n
     <div class="red-lienzo red-grande" id="redGrande"></div>
     <ul class="red-ley" id="rLeyenda" aria-label="Leyenda de colores"></ul>
     <p class="muted small nota">
-      Toca un punto para ver quién es, quién lo trajo y toda su red. Rueda del mouse o los botones para acercar; arrastra para moverte.
+      Toca un punto para ver quién es, quién lo trajo y toda su panel. Rueda del mouse o los botones para acercar; arrastra para moverte.
       <?= $grafo['mostrados'] < $grafo['total'] ? 'Se muestran los ' . num($grafo['mostrados']) . ' registros más recientes de ' . num($grafo['total']) . '.' : '' ?>
     </p>
   </section>
@@ -47,7 +47,7 @@ $niveles = array_map(fn($n) => ['min' => $n[0], 'nombre' => $n[1], 'emoji' => $n
 </div>
 
 <section class="card">
-  <h3>Árbol de la red <span class="muted small" style="font-weight:500">· quién trajo a quién, de mayor a menor red</span></h3>
+  <h3>Árbol de la panel <span class="muted small" style="font-weight:500">· quién trajo a quién, de mayor a menor panel</span></h3>
   <div class="red-arbol" id="rArbol"></div>
 </section>
 

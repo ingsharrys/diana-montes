@@ -28,11 +28,11 @@ $pendienteTxt = $soloLider ? 'Disponible cuando la dirección actualice la plata
       <p class="meta-txt"><?= porc($pct, $pct < 10 ? 2 : 1) ?> de la meta de inscripción de simpatizantes</p>
     <?php else: ?>
       <p class="hero-num"><?= num($total) ?></p>
-      <p class="meta-txt"><?= $soloLider ? 'simpatizantes en tu red. La dirección aún no te asignó una meta.' : 'simpatizantes inscritos. Aún no hay meta de inscripción.' ?></p>
+      <p class="meta-txt"><?= $soloLider ? 'simpatizantes en tu panel. La dirección aún no te asignó una meta.' : 'simpatizantes inscritos. Aún no hay meta de inscripción.' ?></p>
     <?php endif; ?>
 
     <?php if ($avance && !$soloLider): ?>
-      <p class="meta-extra">Tu red: <b><?= num($avance['vinculados']) ?></b><?= $avance['meta'] ? ' de ' . num($avance['meta']) : '' ?> · puesto #<?= $avance['puesto'] ?> de <?= $avance['equipo'] ?></p>
+      <p class="meta-extra">Tu panel: <b><?= num($avance['vinculados']) ?></b><?= $avance['meta'] ? ' de ' . num($avance['meta']) : '' ?> · puesto #<?= $avance['puesto'] ?> de <?= $avance['equipo'] ?></p>
     <?php elseif ($soloLider && $avance): ?>
       <p class="meta-extra">Puesto <b>#<?= $avance['puesto'] ?></b> de <?= $avance['equipo'] ?> en el equipo</p>
     <?php endif; ?>
@@ -50,7 +50,7 @@ $pendienteTxt = $soloLider ? 'Disponible cuando la dirección actualice la plata
   </section>
 
   <section class="card">
-    <h3>Conteo por nivel en la red <span class="tag tag-blue">Total <?= num($total) ?></span></h3>
+    <h3>Conteo por nivel en la panel <span class="tag tag-blue">Total <?= num($total) ?></span></h3>
     <?php if ($porNivel === null): ?>
       <p class="muted vacio"><?= $pendienteTxt ?></p>
     <?php else:
@@ -126,9 +126,9 @@ $pendienteTxt = $soloLider ? 'Disponible cuando la dirección actualice la plata
 <!-- ============ Fila 2: red de contactos · ubicación ============ -->
 <div class="grid mando-2">
   <section class="card">
-    <h3>Red de contactos <a class="h3-link" href="<?= url('red') ?>">Ver completa →</a></h3>
+    <h3>Panel de contactos <a class="h3-link" href="<?= url('red') ?>">Ver completa →</a></h3>
     <?php if (count($grafo['nodos']) <= 1): ?>
-      <p class="muted vacio">Aún no hay simpatizantes para dibujar la red.</p>
+      <p class="muted vacio">Aún no hay simpatizantes para dibujar la panel.</p>
     <?php else: ?>
       <div class="red-lienzo" id="redMini"></div>
       <p class="muted small nota">Cada punto es una persona; las líneas muestran quién la trajo.
@@ -195,7 +195,7 @@ $pendienteTxt = $soloLider ? 'Disponible cuando la dirección actualice la plata
       <?php foreach ($topPromotores as $i => $p): $nv = promotor_nivel(red_puntos_fila($p)); ?>
       <tr>
         <td class="muted"><?= ['🥇', '🥈', '🥉'][$i] ?? ($i + 1) ?></td>
-        <td><b><?= e($p['nombre']) ?></b><br><span class="muted small"><?= $nv['actual'][2] . ' ' . e($nv['actual'][1]) ?> · red de <?= e($p['lider']) ?></span></td>
+        <td><b><?= e($p['nombre']) ?></b><br><span class="muted small"><?= $nv['actual'][2] . ' ' . e($nv['actual'][1]) ?> · panel de <?= e($p['lider']) ?></span></td>
         <td><?= e($p['zona'] ?? '—') ?></td>
         <td style="text-align:right"><b><?= (int)$p['invitados'] ?></b></td>
       </tr>
@@ -209,7 +209,7 @@ $pendienteTxt = $soloLider ? 'Disponible cuando la dirección actualice la plata
   <section class="card">
     <h3>👥 Ranking del equipo <span class="tag tag-grey">simpatizantes vinculados vs. meta</span></h3>
     <table>
-      <tr><th>Miembro</th><th>Avance</th><th style="text-align:right">Red</th></tr>
+      <tr><th>Miembro</th><th>Avance</th><th style="text-align:right">Panel</th></tr>
       <?php foreach ($rankingEquipo as $m): $pctM = $m['meta'] ? min(100, (int)round($m['vinculados'] * 100 / $m['meta'])) : null; ?>
       <tr>
         <td><b><?= e($m['nombre']) ?></b> <span class="muted small"><?= e($m['rol']) ?></span></td>

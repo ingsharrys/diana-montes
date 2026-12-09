@@ -224,7 +224,7 @@ foreach ($calendario as $dia => $items) foreach ($items as $item) $eventosDelMes
         <legend>💬 Saludo por WhatsApp</legend>
         <input type="hidden" name="wa_form" value="1">
         <label class="small"><input type="checkbox" name="wa_enviar" value="1" id="fec-wa-enviar" <?= $waEnviar ? 'checked' : '' ?>>
-          Enviar un saludo por WhatsApp ese día a los registros de la red</label>
+          Enviar un saludo por WhatsApp ese día a los registros de la panel</label>
         <div class="form-grid" id="fec-wa-campos" style="margin-top:10px" <?= $waEnviar ? '' : 'hidden' ?>>
           <label class="field"><span>Plantilla</span>
             <select name="wa_plantilla_id"><option value="0">Elige una plantilla aprobada…</option>

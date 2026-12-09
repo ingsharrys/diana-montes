@@ -58,7 +58,7 @@ $enlace = function (array $cambios) use ($filtros): string {
       <td>
         <form id="<?= $fid ?>" method="post" action="<?= url('simpatizantes/actualizar/' . (int)$s['id']) ?>" class="form-fila"><?= \Core\Csrf::campo() ?></form>
         <b><?= e($s['nombre']) ?></b><br>
-        <span class="muted small">CC <?= e($s['documento']) ?> · <?= e($s['zona'] ?? '—') ?> · red de <?= e($s['lider']) ?></span>
+        <span class="muted small">CC <?= e($s['documento']) ?> · <?= e($s['zona'] ?? '—') ?> · panel de <?= e($s['lider']) ?></span>
         <?php if ($s['verificado_at']): ?>
           <br><span class="tag tag-green small" data-estado>✓ Verificado <?= fecha_co($s['verificado_at']) ?><?= $s['verificado_por_nombre'] ? ' · ' . e($s['verificado_por_nombre']) : '' ?></span>
         <?php else: ?>

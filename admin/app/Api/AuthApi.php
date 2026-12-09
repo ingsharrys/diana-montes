@@ -18,7 +18,7 @@ final class AuthApi
     private const OTP_MAX_HORA_IP    = 20;
     private const OTP_MAX_INTENTOS   = 5;
 
-    private const MSG_ENVIADO = 'Si tu número está registrado en la red de Diana, te llegará un código por WhatsApp en unos segundos.';
+    private const MSG_ENVIADO = 'Si tu número está registrado, te llegará un código por WhatsApp en unos segundos.';
 
     private static function hashCodigo(string $tel, string $codigo): string
     {

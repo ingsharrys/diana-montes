@@ -44,7 +44,7 @@
 </section>
 
 <section class="card" style="margin-top:16px">
-  <h3>Escalera de la red: niveles y permisos en el panel del simpatizante</h3>
+  <h3>Escalera de la panel: niveles y permisos en el panel del simpatizante</h3>
   <p class="muted small" style="margin-bottom:10px">Cada simpatizante entra a su panel en <b><?= e(rtrim(LANDING_URL, '/')) ?>/mi</b> con su documento y su clave.
     Sube de nivel con puntos: <b>+<?= RED_PUNTOS_INVITADO ?></b> por invitado, <b>+<?= RED_PUNTOS_SEGURO ?></b> si su invitado se confirma como voto seguro y los puntos de cada tarea validada.</p>
   <div class="tbl-wrap">
