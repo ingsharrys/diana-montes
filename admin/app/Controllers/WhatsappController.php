@@ -50,7 +50,11 @@ class WhatsappController extends Controller
         Auth::requerirRol('direccion', 'coordinador');
         $wa = new WhatsApp();
         $datos = $this->comun('ocasiones', 'WhatsApp · Ocasiones');
-        if ($datos['disponible']) $datos += ['ocasiones' => $wa->ocasiones(), 'plantillas' => $wa->plantillas()];
+        if ($datos['disponible']) {
+            // Antes de mostrarlas: las ocasiones de plantillas reemplazadas pasan a la nueva si ya está lista
+            if ($cambio = wa_reemplazos_texto(wa_reemplazar_plantillas(Database::conexion()))) Auditoria::registrar('wa_plantillas_reemplazadas', $cambio);
+            $datos += ['ocasiones' => $wa->ocasiones(), 'plantillas' => $wa->plantillas()];
+        }
         $this->vista('whatsapp/ocasiones', $datos);
     }
 
@@ -58,7 +62,12 @@ class WhatsappController extends Controller
     {
         Auth::requerirRol('direccion', 'coordinador');
         $datos = $this->comun('plantillas', 'WhatsApp · Plantillas');
-        if ($datos['disponible']) $datos += ['plantillas' => (new WhatsApp())->plantillas()];
+        if ($datos['disponible']) {
+            // Plantillas reemplazadas: lo que ya se puede cambiar se cambia (también lo hace el cron) y se muestra en qué va el resto
+            $reemplazos = wa_reemplazar_plantillas(Database::conexion());
+            if ($cambio = wa_reemplazos_texto($reemplazos)) Auditoria::registrar('wa_plantillas_reemplazadas', $cambio);
+            $datos += ['plantillas' => (new WhatsApp())->plantillas(), 'reemplazos' => $reemplazos, 'cambio' => $cambio];
+        }
         $datos['borrador'] = Session::get('wa_borrador');
         Session::set('wa_borrador', null);
         $this->vista('whatsapp/plantillas', $datos);
@@ -150,10 +159,15 @@ class WhatsappController extends Controller
     {
         $this->accion('whatsapp/plantillas');
         @set_time_limit(300);   // puede bajar imágenes o videos de ejemplo
-        [$n, $error, $archivos] = wa_sincronizar_plantillas(Database::conexion());
+        $db = Database::conexion();
+        [$n, $error, $archivos] = wa_sincronizar_plantillas($db);
+        // Si una plantilla nueva ya quedó aprobada, toma el lugar de la vieja
+        $cambio = $error ? '' : wa_reemplazos_texto(wa_reemplazar_plantillas($db));
         if ($error) Session::flash('error', $error);
         else Session::flash('ok', "Se trajeron $n plantillas de Meta."
-            . ($archivos['traidos'] ? ' Se tomó de Meta la imagen o el video de: ' . implode(', ', $archivos['traidos']) . '.' : ''));
+            . ($archivos['traidos'] ? ' Se tomó de Meta la imagen o el video de: ' . implode(', ', $archivos['traidos']) . '.' : '')
+            . ($cambio ? ' ' . $cambio : ''));
+        if ($cambio) Auditoria::registrar('wa_plantillas_reemplazadas', $cambio);
         if ($archivos['fallidos']) {
             $motivo = fn(string $v): string => mb_strtolower(mb_substr($v, 0, 1)) . rtrim(mb_substr($v, 1), '.');
             Session::flash('error', 'No pude bajar de Meta la imagen o el video de ' . implode(' · ', array_map(fn($k, $v) => "$k ({$motivo((string)$v)})", array_keys($archivos['fallidos']), $archivos['fallidos']))
@@ -176,7 +190,10 @@ class WhatsappController extends Controller
         }
         $wa->guardarVariables((int)$id, $campos);
         Auditoria::registrar('wa_plantilla_variables', $p['nombre'] . ': ' . implode(',', $campos));
-        Session::flash('ok', 'Variables de "' . $p['nombre'] . '" guardadas.');
+        // Con sus variables, una plantilla nueva ya aprobada toma el lugar de la vieja
+        $cambio = wa_reemplazos_texto(wa_reemplazar_plantillas(Database::conexion()));
+        if ($cambio) Auditoria::registrar('wa_plantillas_reemplazadas', $cambio);
+        Session::flash('ok', 'Variables de "' . $p['nombre'] . '" guardadas.' . ($cambio ? ' ' . $cambio : ''));
         $this->redirigir('whatsapp/plantillas');
     }
 

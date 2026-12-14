@@ -29,6 +29,13 @@ if (!wa_disponible($db)) {
     exit;
 }
 
+// Plantillas reemplazadas: sus ocasiones pasan a la nueva apenas está aprobada (y las que se dejaron de usar se quitan)
+try {
+    if ($cambio = wa_reemplazos_texto(wa_reemplazar_plantillas($db))) $salida['plantillas'] = $cambio;
+} catch (Throwable $e) {
+    error_log('[cron whatsapp] reemplazos: ' . $e->getMessage());   // nunca frena el envío
+}
+
 if ($forzar || $hora >= (int)wa_cfg('WA_HORA_ENVIO', 9)) {
     $salida['encolados_hoy'] = wa_generar_del_dia($db, $ahora->setTime(0, 0));
 }
