@@ -182,12 +182,13 @@ function promotor_lider_raiz(PDO $db): ?int
  * $liderId, solo los de esa red; con $soloId, solo esa persona (para validar lo enviado).
  * Cada fila: id, nombre, zona, puntos, invitados, nivel (0-3), lider_id, lider_activo.
  */
-function promotor_lista_vincular(PDO $db, ?int $liderId = null, ?int $soloId = null): array
+function promotor_lista_vincular(PDO $db, ?int $liderId = null, ?int $soloId = null, bool $todos = false): array
 {
     if (!promotor_esquema_listo($db)) return [];
     $puntos = esquema_tiene($db, 'simpatizantes', 'puntos') ? 's.puntos' : '10 * COALESCE(r.n, 0)';
     $minimo = (int)PROMOTOR_NIVELES[1][0];   // nivel "Promotor"
     // Los invitados se cuentan en una subconsulta: portable con ONLY_FULL_GROUP_BY (MySQL y MariaDB)
+    // $todos: cualquier persona registrada puede invitar (con su primer invitado se vuelve promotora)
     $sql = "SELECT s.id, s.nombre, z.nombre AS zona, $puntos AS puntos, COALESCE(r.n, 0) AS invitados,
                    s.lider_id, u.activo AS lider_activo
             FROM simpatizantes s
@@ -195,7 +196,7 @@ function promotor_lista_vincular(PDO $db, ?int $liderId = null, ?int $soloId = n
                        WHERE referido_por IS NOT NULL GROUP BY referido_por) r ON r.referido_por = s.id
             LEFT JOIN zonas z    ON z.id = s.zona_id
             LEFT JOIN usuarios u ON u.id = s.lider_id
-            WHERE (COALESCE(r.n, 0) > 0 OR $puntos >= $minimo)"
+            WHERE " . ($todos ? '1 = 1' : "(COALESCE(r.n, 0) > 0 OR $puntos >= $minimo)")
          . ($liderId !== null ? ' AND s.lider_id = ' . (int)$liderId : '')
          . ($soloId !== null ? ' AND s.id = ' . (int)$soloId : '')
          . ' ORDER BY s.nombre';

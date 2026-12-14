@@ -242,6 +242,7 @@
   function sinTildes(t) { return String(t).normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase(); }
   function escapar(t) { return String(t).replace(/[&<>"]/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]; }); }
   var s2Abierto = null, s2Id = 0;
+  var S2_MAX = 300;   // listas muy largas (p. ej. toda la red): se pintan las primeras y la búsqueda mira todas
 
   function buscador(sel) {
     if (sel.dataset.vBuscar) return;
@@ -293,12 +294,16 @@
 
     function pintar() {
       var q = sinTildes(busca.value.trim()), html = '', grupo = null;
-      visibles = items.filter(function (it) { return !q || it.n.indexOf(q) !== -1; });
+      var todas = items.filter(function (it) { return !q || it.n.indexOf(q) !== -1; });
+      visibles = todas.slice(0, S2_MAX);
       visibles.forEach(function (it, i) {
         if (it.g !== grupo) { grupo = it.g; if (grupo) html += '<li class="s2-grupo" role="presentation">' + escapar(grupo) + '</li>'; }
         html += '<li class="s2-op' + (it.v === sel.value ? ' s2-elegida' : '') + '" role="option" id="' + id + '-' + i + '" data-i="' + i + '" aria-selected="' + (it.v === sel.value) + '">'
           + '<span>' + marcar(it.t, q) + '</span>' + (it.c ? '<span class="s2-clase">' + escapar(it.c) + '</span>' : '') + '</li>';
       });
+      if (todas.length > visibles.length) {
+        html += '<li class="s2-nada">… y ' + (todas.length - visibles.length).toLocaleString('es-CO') + ' más: escribe el nombre para encontrarlos.</li>';
+      }
       lista.innerHTML = html || '<li class="s2-nada">' + (sel.dataset.nada ? escapar(sel.dataset.nada)   // mensaje propio: <select data-nada="…">
         : 'No encontramos "' + escapar(busca.value.trim()) + '". Prueba con otra palabra o elige "Otra".') + '</li>';
       var elegida = visibles.findIndex(function (it) { return it.v === sel.value; });

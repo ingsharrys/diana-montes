@@ -209,8 +209,8 @@ class SimpatizantesController extends Controller
             'zonas'       => $cat->zonas(),
             'profesiones' => $cat->profesiones(),
             'puestos'     => $cat->puestos(),
-            // "¿Quién lo invita?": solo promotores (un líder ve solo los de su red)
-            'promotores'  => promotor_lista_vincular(\Core\Database::conexion(), Auth::tieneRol('lider') ? Auth::id() : null),
+            // "¿Quién lo invita?": cualquier persona registrada, los promotores primero (un líder ve solo los de su panel)
+            'promotores'  => promotor_lista_vincular(\Core\Database::conexion(), Auth::tieneRol('lider') ? Auth::id() : null, null, true),
             'esLider'     => Auth::tieneRol('lider'),
             'pideGenero'  => (new Simpatizante())->pideGenero(),
             'compromisos' => compromisos_disponibles(\Core\Database::conexion()),
@@ -304,8 +304,8 @@ class SimpatizantesController extends Controller
         if ($invita === '') return [null, null, 'Elige quién lo invita (o «' . ($esLider ? 'Directo a mi panel' : 'Panel directo de Diana') . '»).'];
         $promotor = null;
         if ($invita !== '0') {
-            $promotor = ctype_digit($invita) ? (promotor_lista_vincular($db, $esLider ? Auth::id() : null, (int)$invita)[0] ?? null) : null;
-            if (!$promotor) return [null, null, 'Ese promotor no está en la lista. Búscalo de nuevo.'];
+            $promotor = ctype_digit($invita) ? (promotor_lista_vincular($db, $esLider ? Auth::id() : null, (int)$invita, true)[0] ?? null) : null;
+            if (!$promotor) return [null, null, 'Esa persona no está en la lista. Búscala de nuevo.'];
         }
         $lider = $esLider ? Auth::id()
                : ($promotor && $promotor['lider_activo'] ? (int)$promotor['lider_id'] : promotor_lider_raiz($db));
