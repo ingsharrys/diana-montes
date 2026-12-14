@@ -43,6 +43,7 @@ require_once __DIR__ . '/conversemos.php';
 require_once __DIR__ . '/whatsapp_contactos.php';
 require_once __DIR__ . '/whatsapp_fechas.php';
 require_once __DIR__ . '/whatsapp_media.php';
+require_once __DIR__ . '/whatsapp_reemplazos.php';
 
 /** Dirección pública del sitio (para los enlaces que van en los mensajes). */
 function wa_sitio(): string
@@ -1028,13 +1029,14 @@ const WA_IDIOMAS = ['es' => 'Español', 'es_CO' => 'Español (Colombia)', 'es_MX
 const WA_PLANTILLAS_SUGERIDAS = [
     'registro_exitoso' => ['UTILITY', ['bienvenida'], 'primer_nombre, enlace_portal',
         "Hola, {{1}}. Tu registro en la red de Diana Montes quedó confirmado. Tu usuario para entrar a tu panel es tu número de documento y tu clave es la que creaste al registrarte. Entra aquí: {{2}}\n\nSi no deseas recibir más mensajes, responde SALIR."],
-    'nuevo_invitado_red' => ['UTILITY', ['nuevo_invitado'], 'primer_nombre, invitado, enlace_portal',
+    // nuevo_invitado_equipo, nueva_tarea_asignada y nuevo_nivel reemplazan a nuevo_invitado_red, tarea_asignada y subiste_nivel (whatsapp_reemplazos.php)
+    'nuevo_invitado_equipo' => ['UTILITY', ['nuevo_invitado'], 'primer_nombre, invitado, enlace_portal',
         "Hola, {{1}}. {{2}} se registró en tu red usando tu enlace personal. Puedes ver tu red y tus puntos en tu panel: {{3}}\n\nSi no deseas recibir más mensajes, responde SALIR."],
-    'tarea_asignada' => ['UTILITY', ['tarea_asignada'], 'primer_nombre, tarea, fecha_tarea, enlace_portal',
+    'nueva_tarea_asignada' => ['UTILITY', ['tarea_asignada'], 'primer_nombre, tarea, fecha_tarea, enlace_portal',
         "Hola, {{1}}. Tienes una nueva tarea en la red de Diana Montes: {{2}} (fecha: {{3}}). Revísala y cuéntanos si la puedes hacer en tu panel: {{4}}\n\nSi no deseas recibir más mensajes, responde SALIR."],
     'invitacion_evento' => ['UTILITY', ['invitacion_evento'], 'primer_nombre, tarea, fecha_tarea, lugar_tarea, enlace_portal',
         "Hola, {{1}}. Te invitamos a {{2}} el {{3}} en {{4}}. Confirma si asistirás desde tu panel: {{5}}\n\nSi no deseas recibir más mensajes, responde SALIR."],
-    'subiste_nivel' => ['MARKETING', ['sube_nivel'], 'primer_nombre, nivel_promotor, enlace_portal',
+    'nuevo_nivel' => ['MARKETING', ['sube_nivel'], 'primer_nombre, nivel_promotor, enlace_portal',
         "¡Felicitaciones, {{1}}! ⭐ Ya eres {{2}} de la red de Diana Montes. Mira lo que desbloqueaste en tu panel: {{3}}\n\nSi no deseas recibir más mensajes, responde SALIR."],
     'saludo_cumpleanos' => ['MARKETING', ['cumpleanos'], 'primer_nombre',
         "¡Feliz cumpleaños, {{1}}! 🎂 Que este nuevo año de vida llegue lleno de salud y alegrías para ti y tu familia. Un abrazo grande de Diana Montes y todo el equipo.\n\nSi no deseas recibir más mensajes, responde SALIR."],
@@ -1044,14 +1046,10 @@ const WA_PLANTILLAS_SUGERIDAS = [
         "¡Feliz día, {{1}}! 💜 Hoy y siempre, gracias por tu fuerza y por todo lo que haces por tu familia y por Garzón. Un abrazo de Diana Montes.\n\nSi no deseas recibir más mensajes, responde SALIR."],
     'saludo_dia_hombre' => ['MARKETING', ['hombre'], 'primer_nombre',
         "¡Feliz día, {{1}}! 💪 Gracias por tu esfuerzo diario por tu familia y por Garzón. Un saludo de Diana Montes.\n\nSi no deseas recibir más mensajes, responde SALIR."],
-    'saludo_amor_amistad' => ['MARKETING', ['amor_amistad'], 'primer_nombre',
-        "¡Feliz Amor y Amistad, {{1}}! 💕 Gracias por ser parte de esta red de amigos que cree en Garzón. Un abrazo de Diana Montes.\n\nSi no deseas recibir más mensajes, responde SALIR."],
     'saludo_dia_madre' => ['MARKETING', ['madre'], 'primer_nombre',
         "¡Feliz Día de la Madre, {{1}}! 🌷 Gracias por tu amor, tu entrega y por sacar adelante a tu familia todos los días. Hoy Garzón te celebra. Un abrazo con cariño de Diana Montes.\n\nSi no deseas recibir más mensajes, responde SALIR."],
     'saludo_dia_padre' => ['MARKETING', ['padre'], 'primer_nombre',
         "¡Feliz Día del Padre, {{1}}! 👨‍👧 Gracias por tu esfuerzo, tu ejemplo y por estar siempre para los tuyos. Que pases un día muy especial en familia. Un saludo de Diana Montes.\n\nSi no deseas recibir más mensajes, responde SALIR."],
-    'saludo_navidad' => ['MARKETING', ['navidad'], 'primer_nombre',
-        "¡Feliz Navidad, {{1}}! 🎄 Que esta noche llegue llena de paz, unión y alegría para ti y toda tu familia. Gracias por ser parte de esta red que sueña con un mejor Garzón. Con cariño, Diana Montes.\n\nSi no deseas recibir más mensajes, responde SALIR."],
     'saludo_anio_nuevo' => ['MARKETING', ['anio_nuevo'], 'primer_nombre',
         "¡Feliz Año Nuevo, {{1}}! 🎆 Que el año que empieza te traiga salud, trabajo y muchas razones para sonreír. Gracias por acompañarnos; lo mejor para Garzón está por venir. Diana Montes.\n\nSi no deseas recibir más mensajes, responde SALIR."],
     'saludo_fecha_especial' => ['MARKETING', [], 'primer_nombre',
@@ -1069,18 +1067,16 @@ const WA_PLANTILLAS_SUGERIDAS = [
 /** Para qué sirve cada plantilla sugerida (se muestra en el tablero de estado). */
 const WA_PLANTILLAS_USO = [
     'registro_exitoso' => 'Bienvenida y acceso al panel al registrarse',
-    'nuevo_invitado_red' => 'Aviso al promotor cuando alguien se une a su red',
-    'tarea_asignada' => 'Aviso de una tarea nueva',
+    'nuevo_invitado_equipo' => 'Aviso al promotor cuando alguien se une a su red',
+    'nueva_tarea_asignada' => 'Aviso de una tarea nueva',
     'invitacion_evento' => 'Invitación a reunión o evento',
-    'subiste_nivel' => 'Felicitación al subir de nivel',
+    'nuevo_nivel' => 'Felicitación al subir de nivel',
     'saludo_cumpleanos' => 'Cumpleaños',
     'saludo_profesion' => 'Día de su profesión u oficio',
     'saludo_dia_mujer' => 'Día de la Mujer (8 de marzo)',
     'saludo_dia_hombre' => 'Día del Hombre (19 de marzo)',
     'saludo_dia_madre' => 'Día de la Madre',
     'saludo_dia_padre' => 'Día del Padre',
-    'saludo_amor_amistad' => 'Amor y Amistad',
-    'saludo_navidad' => 'Navidad',
     'saludo_anio_nuevo' => 'Año Nuevo',
     'saludo_fecha_especial' => 'Cualquier otra fecha que crees',
     'vispera_eleccion' => 'Víspera de elecciones (con su puesto y mesa)',
@@ -1270,6 +1266,8 @@ function wa_eliminar_plantilla(PDO $db, string $nombre): array
     [$http, $j] = wa_api('DELETE', wa_cfg('WA_WABA_ID') . '/message_templates?name=' . rawurlencode($nombre));
     $noExiste = ($j['error']['code'] ?? null) === 100 && str_contains(strtolower((string)($j['error']['message'] ?? '')), 'not found');
     if (!($http === 200 && !empty($j['success'])) && !$noExiste) return [false, 'Meta respondió: ' . ($j['error']['error_user_msg'] ?? $j['error']['message'] ?? "HTTP $http")];
+    // Si era una plantilla reemplazada y la nueva ya está lista, sus ocasiones pasan a la nueva (no se pausan)
+    if (array_key_exists($nombre, WA_PLANTILLAS_REEMPLAZADAS)) wa_reemplazar_plantillas($db);
     $ids = $db->prepare('SELECT id FROM wa_plantillas WHERE nombre = :n');
     $ids->execute(['n' => $nombre]);
     foreach ($ids->fetchAll(PDO::FETCH_COLUMN) as $id) {

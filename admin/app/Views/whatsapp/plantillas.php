@@ -59,6 +59,54 @@ $marcaVieja = wa_con_marca_anterior($plantillas ?? []);
   <?php endif; ?>
 </section>
 <?php endif; ?>
+<?php
+// Cambio de plantillas: en qué va cada una (las nuevas toman el lugar de las viejas apenas Meta las aprueba)
+$reemplazos = $reemplazos ?? [];
+$verCambio = array_filter($reemplazos, fn($f) => $f['estado'] !== 'hecho' || $f['vieja_existe']);
+?>
+<?php if ($verCambio): ?>
+<section class="card" style="margin-top:16px;border-left:4px solid var(--violeta)" id="cambio-plantillas">
+  <h3>Cambio de plantillas</h3>
+  <p class="muted small" style="line-height:1.6;margin-bottom:8px">Los avisos pasan solos a la plantilla nueva apenas Meta la aprueba y tiene sus variables;
+    mientras tanto siguen saliendo con la anterior. Las que se dejaron de usar ya no se envían.</p>
+  <?php if (!empty($cambio)): ?><p class="small" style="line-height:1.6;margin-bottom:8px;background:#EAF7EF;color:#1D6B3C;border-radius:10px;padding:8px 11px">✅ <?= e($cambio) ?></p><?php endif; ?>
+  <div class="tbl-wrap">
+  <table class="cola">
+    <tr><th>Antes</th><th>Ahora</th><th>En qué va</th><?php if ($esDireccion && $puedeCrear): ?><th></th><?php endif; ?></tr>
+    <?php foreach ($reemplazos as $f):
+      $nueva = $f['nueva'];
+      $estado = match ($f['estado']) {
+          'hecho'        => $nueva ? '<span class="tag tag-green small">Ya se usa la nueva</span>' : '<span class="tag tag-grey small">Ya no se usa</span>',
+          'quitar'       => '<span class="tag tag-gold small">Se quita en el próximo minuto</span>',
+          'sin_crear'    => '<span class="tag tag-gold small">Falta crearla</span><br><span class="small muted">Créala con «Crear en Meta las plantillas que faltan» (aquí abajo) o en WhatsApp Manager con ese nombre y pulsa «Traer plantillas de Meta».</span>',
+          'en_revision'  => '<span class="tag tag-grey small">Meta la está revisando</span><br><span class="small muted">Cuando la apruebe, pulsa «Traer plantillas de Meta»: el cambio se hace solo.</span>',
+          'incompatible' => '<span class="tag tag-red small">No se puede enviar</span><br><span class="small muted">Tiene algo que la plataforma no envía (documento, ubicación, botones con datos o variables con nombre).</span>',
+          'variables'    => '<span class="tag tag-gold small">Falta asignar sus variables</span><br><span class="small muted">En la tabla de abajo, elige qué dato va en cada {{número}} y guarda: ahí se hace el cambio.</span>',
+          'listo'        => '<span class="tag tag-blue small">Lista: se cambia en el próximo minuto</span>',
+          default        => e($f['estado']),
+      };
+      if (!$nueva && $f['estado'] === 'hecho' && !$f['vieja_existe']) continue;   // quitada y ya borrada: nada que mostrar
+    ?>
+    <tr>
+      <td><b><?= e($f['vieja']) ?></b><?= $f['vieja_existe'] ? '' : '<br><span class="muted small">(ya no está en la plataforma)</span>' ?></td>
+      <td><?= $nueva ? '<b>' . e($nueva) . '</b>' : '<span class="muted">— se elimina</span>' ?></td>
+      <td><?= $estado ?></td>
+      <?php if ($esDireccion && $puedeCrear): ?>
+      <td style="white-space:nowrap">
+        <?php // La vieja se puede borrar de Meta cuando ya no hace falta (reemplazada o dejada de usar)
+        if ($f['vieja_existe'] && ($f['estado'] === 'hecho' || !$nueva)): ?>
+        <form method="post" action="<?= url('whatsapp/eliminarplantilla') ?>" onsubmit="return confirm('¿Eliminar «<?= e($f['vieja']) ?>» en Meta y en la plataforma? Meta no deja volver a usar ese nombre por unas semanas.')">
+          <?= \Core\Csrf::campo() ?><input type="hidden" name="nombre" value="<?= e($f['vieja']) ?>">
+          <button class="btn btn-ghost btn-mini txt-peligro" type="submit">🗑 Eliminar «<?= e($f['vieja']) ?>» en Meta</button></form>
+        <?php endif; ?></td>
+      <?php endif; ?>
+    </tr>
+    <?php endforeach; ?>
+  </table>
+  </div>
+</section>
+<?php endif; ?>
+
 <section class="card" style="margin-top:16px">
   <h3>Plantillas que necesita la plataforma
     <span class="tag tag-green small"><?= count($aprobadas) ?> de <?= count($necesarias) ?> aprobadas</span>
