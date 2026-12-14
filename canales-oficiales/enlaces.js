@@ -1,73 +1,71 @@
+// Canales oficiales de Diana Montes: efectos opcionales y compartir.
+(() => {
+    'use strict';
 
-document.addEventListener("DOMContentLoaded", function () {
+    const compartir = document.getElementById('share-page');
+    const estado = document.getElementById('share-status');
 
-    const shareButton = document.getElementById("share-page");
-    const shareStatus = document.getElementById("share-status");
+    // Brillo sutil que sigue el puntero, solo en equipos con mouse.
+    const punteroPreciso = window.matchMedia &&
+        window.matchMedia('(hover: hover) and (pointer: fine)').matches;
+    const movimientoReducido = window.matchMedia &&
+        window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 
-    if (!shareButton || !shareStatus) return;
+    if (punteroPreciso && !movimientoReducido) {
+        document.querySelectorAll('.link-card').forEach((tarjeta) => {
+            tarjeta.addEventListener('pointermove', (evento) => {
+                const area = tarjeta.getBoundingClientRect();
+                tarjeta.style.setProperty('--pointer-x', `${evento.clientX - area.left}px`);
+                tarjeta.style.setProperty('--pointer-y', `${evento.clientY - area.top}px`);
+            });
+            tarjeta.addEventListener('pointerleave', () => {
+                tarjeta.style.setProperty('--pointer-x', '50%');
+                tarjeta.style.setProperty('--pointer-y', '50%');
+            });
+        });
+    }
 
-    shareButton.addEventListener("click", async function () {
+    if (!compartir || !estado) return;
 
-        const url = window.location.href;
+    compartir.addEventListener('click', async () => {
+        const enlace = window.location.href;
+        estado.textContent = '';
 
-        const datos = {
-            title: "Diana Montes",
-            text: "Conoce los canales oficiales de Diana Montes.",
-            url: url
-        };
-
-        // Compartir desde celular
         if (navigator.share) {
             try {
-                await navigator.share(datos);
+                await navigator.share({
+                    title: 'Canales oficiales de Diana Montes',
+                    text: 'Encuentra aquí el sitio web, Facebook e Instagram de Diana Montes.',
+                    url: enlace
+                });
                 return;
             } catch (error) {
-
-                // Si la persona cancela, no mostrar error
-                if (error.name === "AbortError") {
-                    return;
-                }
+                if (error.name === 'AbortError') return;
+                // Si falló la función nativa, intentar copiar el enlace.
             }
         }
 
-        // Copiar enlace
         try {
-
-            if (navigator.clipboard && window.isSecureContext) {
-
-                await navigator.clipboard.writeText(url);
-
-            } else {
-
-                const campo = document.createElement("textarea");
-
-                campo.value = url;
-                campo.style.position = "fixed";
-                campo.style.left = "-9999px";
-
-                document.body.appendChild(campo);
-
-                campo.select();
-
-                const copiado = document.execCommand("copy");
-
-                campo.remove();
-
-                if (!copiado) {
-                    throw new Error("No se pudo copiar");
-                }
+            if (!navigator.clipboard || !window.isSecureContext) {
+                throw new Error('Portapapeles no disponible');
             }
-
-            shareStatus.textContent =
-                "¡Enlace copiado! Ya puedes compartirlo.";
-
-        } catch (error) {
-
-            shareStatus.textContent =
-                "No se pudo copiar. Utiliza la dirección del navegador.";
-
+            await navigator.clipboard.writeText(enlace);
+            estado.textContent = '¡Enlace copiado! Ya puedes compartirlo.';
+        } catch (_) {
+            // Funciona también cuando la página se abre sin HTTPS.
+            const auxiliar = document.createElement('textarea');
+            auxiliar.value = enlace;
+            auxiliar.setAttribute('readonly', '');
+            auxiliar.style.position = 'fixed';
+            auxiliar.style.opacity = '0';
+            auxiliar.style.pointerEvents = 'none';
+            document.body.appendChild(auxiliar);
+            auxiliar.select();
+            const copiado = document.execCommand('copy');
+            auxiliar.remove();
+            estado.textContent = copiado
+                ? '¡Enlace copiado! Ya puedes compartirlo.'
+                : 'No se pudo copiar. Copia la dirección desde tu navegador.';
         }
-
     });
-
-});
+})();
