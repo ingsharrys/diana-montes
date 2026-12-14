@@ -85,32 +85,33 @@
       </label>
 
       <?php
-      // "¿Quién lo invita?": solo promotores (quienes ya invitaron gente o llegaron al nivel Promotor), por nivel
-      $nivelesInvita = [3 => '🏆 Embajadores', 2 => '🚀 Súper Promotores', 1 => '⭐ Promotores', 0 => '🤍 Ya invitaron a alguien'];
+      // "¿Quién lo invita?": cualquier persona registrada. Primero los promotores por nivel; al final, quienes aún no han invitado
+      $nivelesInvita = [3 => '🏆 Embajadores', 2 => '🚀 Súper Promotores', 1 => '⭐ Promotores', 0 => '🤍 Ya invitaron a alguien', -1 => '👤 Aún no han invitado a nadie'];
       $porNivel = [];
-      foreach ($promotores as $pr) $porNivel[$pr['nivel']][] = $pr;
+      foreach ($promotores as $pr) $porNivel[$pr['nivel'] === 0 && !$pr['invitados'] ? -1 : $pr['nivel']][] = $pr;
       krsort($porNivel);
       $invita = (string)($v['invita'] ?? '');
+      $directo = $esLider ? 'Directo a mi panel' : 'Panel directo de Diana';
       ?>
       <label class="field <?= isset($errores['referido_por']) ? 'has-error' : '' ?>">
         <span>¿Quién lo invita? *</span>
-        <select name="referido_por" required data-buscar="Buscar promotor por nombre o barrio…" data-nada="No hay un promotor con ese nombre o barrio."
-                data-msg="Elige el promotor que lo invita o «<?= $esLider ? 'Directo a mi red' : 'Red directa de Diana' ?>».">
+        <select name="referido_por" required data-buscar="Buscar por nombre o barrio…" data-nada="No hay nadie registrado con ese nombre o barrio."
+                data-msg="Elige quién lo invita o «<?= $directo ?>».">
           <option value="">Selecciona…</option>
-          <option value="0" <?= $invita === '0' ? 'selected' : '' ?>><?= $esLider ? '💜 Directo a mi red (no lo invitó un promotor)' : '💜 Red directa de Diana (no lo invitó un promotor)' ?></option>
+          <option value="0" <?= $invita === '0' ? 'selected' : '' ?>>💜 <?= $directo ?> (no lo invitó nadie de la lista)</option>
           <?php foreach ($porNivel as $n => $lista): ?>
           <optgroup label="<?= e($nivelesInvita[$n]) ?>">
             <?php foreach ($lista as $pr): ?>
               <option value="<?= (int)$pr['id'] ?>" <?= $invita === (string)$pr['id'] ? 'selected' : '' ?>
-                      data-clase="<?= e($pr['invitados'] ? $pr['invitados'] . ($pr['invitados'] === 1 ? ' invitado' : ' invitados') : $pr['puntos'] . ' puntos') ?>"><?= e($pr['nombre'] . ($pr['zona'] ? ' · ' . $pr['zona'] : '')) ?></option>
+                      data-clase="<?= e($pr['invitados'] ? $pr['invitados'] . ($pr['invitados'] === 1 ? ' invitado' : ' invitados') : ($pr['puntos'] ? $pr['puntos'] . ' puntos' : '')) ?>"><?= e($pr['nombre'] . ($pr['zona'] ? ' · ' . $pr['zona'] : '')) ?></option>
             <?php endforeach; ?>
           </optgroup>
           <?php endforeach; ?>
         </select>
         <?php if (isset($errores['referido_por'])): ?><em><?= e($errores['referido_por']) ?></em><?php endif; ?>
         <small class="muted" style="display:block;margin-top:5px;line-height:1.45">
-          <?= $promotores ? 'Solo aparecen los promotores (' . num(count($promotores)) . '): quienes ya invitaron gente. El registro queda en la red de ese promotor y le suma puntos, como si se hubiera registrado con su enlace.'
-                          : 'Aún no hay promotores: aparecen aquí cuando alguien invita gente con su enlace.' ?></small>
+          <?= $promotores ? 'Puedes elegir a cualquier persona registrada (' . num(count($promotores)) . '), los promotores primero. El nuevo registro queda con quien lo invita y le suma puntos, como si se hubiera registrado con su enlace.'
+                          : 'Aún no hay nadie registrado que lo pueda invitar.' ?></small>
       </label>
 
       <label class="field <?= isset($errores['mesa']) ? 'has-error' : '' ?>">
