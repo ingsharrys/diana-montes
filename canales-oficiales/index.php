@@ -33,9 +33,12 @@ $misiones = [
     <meta property="og:title" content="Diana Montes · Canales oficiales">
     <meta property="og:description" content="Conecta con Diana en su sitio web, Facebook e Instagram. ¡Completa las misiones y desbloquea tu insignia!">
     <meta property="og:url" content="https://dianamontes.com/canales-oficiales/">
-    <meta property="og:image" content="https://dianamontes.com/img/diana-avatar.jpg">
-    <meta property="og:image:width" content="192">
-    <meta property="og:image:height" content="192">
+    <meta property="og:image" content="https://dianamontes.com/canales-oficiales/diana-montes-compartir.jpg?v=<?= $version('diana-montes-compartir.jpg') ?>">
+    <meta property="og:image:type" content="image/jpeg">
+    <meta property="og:image:width" content="1200">
+    <meta property="og:image:height" content="630">
+    <meta property="og:image:alt" content="Diana Montes sonriendo, con blusa blanca">
+    <meta name="twitter:card" content="summary_large_image">
 
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -57,7 +60,10 @@ $misiones = [
             <div class="tablero-adorno" aria-hidden="true"></div>
             <div class="tablero-cabeza">
                 <div class="avatar" id="anillo" style="--p:0">
-                    <img src="../img/diana-avatar.jpg" alt="Diana Montes" width="72" height="72">
+                    <picture>
+                        <source type="image/webp" srcset="./diana-montes.webp?v=<?= $version('diana-montes.webp') ?>">
+                        <img class="avatar-foto" src="./diana-montes.jpg?v=<?= $version('diana-montes.jpg') ?>" alt="Diana Montes" width="86" height="86">
+                    </picture>
                     <span class="avatar-marca" aria-hidden="true"><img src="../assets/logo/icono-diana.png" alt="" width="14" height="14"></span>
                 </div>
                 <div class="tablero-nombre">
