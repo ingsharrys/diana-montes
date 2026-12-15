@@ -161,7 +161,7 @@ $json = fn($x) => json_encode($x, JSON_UNESCAPED_UNICODE | JSON_HEX_TAG | JSON_H
     </div>
     <p class="pv-desc" id="pv-desc"></p>
     <div class="pv-tel">
-      <div class="pv-barra"><img src="/img/diana-avatar.jpg" alt="" width="34" height="34"><div><b>Diana Montes</b><small>en línea</small></div></div>
+      <div class="pv-barra"><img src="/img/diana-perfil.jpg?v=<?= (int)@filemtime(dirname(__DIR__, 4) . '/img/diana-perfil.jpg') ?>" alt="" width="34" height="34"><div><b>Diana Montes</b><small>en línea</small></div></div>
       <div class="pv-chat" id="pv-chat"></div>
     </div>
     <p class="pv-pie">Con datos de ejemplo (Ana María Pérez, barrio Centro). Se actualiza mientras escribes; toca un mensaje para editarlo.</p>

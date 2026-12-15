@@ -175,7 +175,7 @@ $config = ['csrf' => $_SESSION['conv_csrf'], 'modo' => $modo, 'persona' => $dato
 <meta name="theme-color" content="#202C33" media="(prefers-color-scheme: dark)">
 <meta name="robots" content="noindex, nofollow">
 <title>Conversemos · Diana Montes</title>
-<link rel="icon" href="/img/diana-avatar.jpg">
+<link rel="icon" href="/img/diana-perfil.jpg?v=<?= (int)@filemtime(__DIR__ . '/../img/diana-perfil.jpg') ?>">
 <style>
 :root{
   --barra:#008069; --barra-txt:#fff; --fondo:#EFEAE2; --patron:rgba(0,0,0,.045);
@@ -195,7 +195,7 @@ html,body{height:100%}
 body{font:15px/1.4 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Helvetica,Arial,sans-serif;color:var(--txt);background:var(--fondo);
   display:flex;flex-direction:column;height:100dvh;max-width:760px;margin:0 auto;overflow:hidden;overflow-x:hidden}
 header{background:var(--barra);color:var(--barra-txt);display:flex;align-items:center;gap:10px;padding:8px 12px;padding-top:max(8px,env(safe-area-inset-top));flex:none}
-header img{width:40px;height:40px;border-radius:50%;object-fit:cover}
+header img{width:40px;height:40px;border-radius:50%;object-fit:cover;flex:none;background:#222A37}
 header .atras{color:inherit;display:grid;place-items:center;margin-right:-6px}
 header .iconos{margin-left:auto;display:flex;gap:22px;padding-right:4px}
 header svg{width:23px;height:23px;display:block}
@@ -260,7 +260,7 @@ form{display:flex;align-items:flex-end;gap:6px;min-width:0}
 <body>
 <header>
   <a class="atras" id="atras" href="#" aria-label="Volver"><svg viewBox="0 0 24 24"><path fill="currentColor" d="M12 4l1.4 1.4L7.8 11H20v2H7.8l5.6 5.6L12 20l-8-8z"/></svg></a>
-  <img src="/img/diana-avatar.jpg" alt="" width="40" height="40">
+  <img src="/img/diana-perfil.jpg?v=<?= (int)@filemtime(__DIR__ . '/../img/diana-perfil.jpg') ?>" alt="" width="40" height="40">
   <div><b>Diana Montes</b>
     <small id="estado">en línea</small></div>
   <div class="iconos" aria-hidden="true">
