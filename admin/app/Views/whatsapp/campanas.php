@@ -26,11 +26,12 @@ $diasCola = $cupo['tope'] ? (int)ceil($cupo['pendientes'] / $cupo['tope']) : 0;
     <?php if ($esDireccion): ?>
       <a class="btn btn-primary" href="<?= url('whatsapp/nuevacampana') ?>">📣 Nuevo envío masivo</a>
     <?php endif; ?>
-    <span class="muted small">A todos, o por zona, líder, puesto, compromiso, edad, género, profesión o red.</span>
+    <span class="muted small">A la red, a los contactos subidos o a los dos, con filtros por barrio, líder, edad y más.</span>
   </section>
 </div>
 
-<p class="aviso-legal" style="margin-top:14px">⚖️ <b>Solo reciben quienes aceptaron el tratamiento de datos y no se han dado de baja</b> (Ley 1581 de 2012). WhatsApp exige
+<p class="aviso-legal" style="margin-top:14px">⚖️ <b>De la red solo reciben quienes aceptaron el tratamiento de datos y no se han dado de baja.</b> A los contactos subidos
+  no les llega si respondieron No o se dieron de baja, y la Ley 1581 de 2012 pide contar con su autorización para escribirles: sube solo bases que la tengan. WhatsApp exige
   una <b>plantilla aprobada por Meta</b> para escribirle primero a alguien; la del texto libre es <code>mensaje_campana</code> (pestaña Plantillas).
   Los mensajes que piden el voto son propaganda electoral: solo en los 3 meses antes de la votación (Ley 1475 de 2011, art. 35).
   Envía solo lo que la gente espera recibir: si muchos bloquean o reportan el número, Meta baja su calidad y limita los envíos.</p>

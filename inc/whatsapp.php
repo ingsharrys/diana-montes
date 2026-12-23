@@ -117,6 +117,13 @@ function wa_en_horario(PDO $db, ?DateTimeImmutable $ahora = null): bool
     return $hora >= $ritmo['inicio'] && $hora < $ritmo['fin'];
 }
 
+/** Cuántos mensajes salen en un día completo: el tope diario o lo que alcanza el ritmo en el horario (lo menor). */
+function wa_envios_por_dia(PDO $db): int
+{
+    $r = wa_ritmo($db);
+    return max(1, min($r['tope'], $r['por_minuto'] * 60 * max(1, $r['fin'] - $r['inicio'])));
+}
+
 /** "5 a. m." / "9 p. m." / "12 m." */
 function wa_hora_texto(int $h): string
 {
@@ -208,11 +215,16 @@ function wa_progreso(PDO $db): array
             $feed[] = $f + ['tipo' => 'Contacto', 'clave' => 'contacto'];
         }
     }
-    foreach ($db->query("SELECT m.id, s.nombre, s.telefono, m.estado, m.error_detalle AS detalle, COALESCE(m.enviado_at, m.error_at) AS fecha,
+    // Mensajes de la cola: a la red y, en los envíos masivos, también a contactos subidos
+    $conContactos = wa_campana_contactos_listo($db);
+    foreach ($db->query("SELECT m.id, " . ($conContactos ? "COALESCE(s.nombre, c.nombre) AS nombre, COALESCE(s.telefono, c.telefono, m.telefono) AS telefono, m.contacto_id"
+                                                         : "s.nombre, s.telefono, NULL AS contacto_id") . ",
+                                m.estado, m.error_detalle AS detalle, COALESCE(m.enviado_at, m.error_at) AS fecha,
                                 TIMESTAMPDIFF(SECOND, COALESCE(m.enviado_at, m.error_at), NOW()) AS hace
-                         FROM wa_mensajes m JOIN simpatizantes s ON s.id = m.simpatizante_id
+                         FROM wa_mensajes m " . ($conContactos ? "LEFT JOIN simpatizantes s ON s.id = m.simpatizante_id LEFT JOIN wa_contactos c ON c.id = m.contacto_id"
+                                                               : "JOIN simpatizantes s ON s.id = m.simpatizante_id") . "
                          WHERE COALESCE(m.enviado_at, m.error_at) IS NOT NULL ORDER BY COALESCE(m.enviado_at, m.error_at) DESC, m.id DESC LIMIT 15")->fetchAll(PDO::FETCH_ASSOC) as $f) {
-        $feed[] = $f + ['tipo' => 'Red', 'clave' => 'red'];
+        $feed[] = $f + ['tipo' => $f['contacto_id'] ? 'Contacto' : 'Red', 'clave' => 'red'];
     }
     usort($feed, fn($a, $b) => strcmp((string)$b['fecha'], (string)$a['fecha']));
     // La hora se saca de "hace cuántos segundos" (calculado en la base): así sale en la hora de la campaña
@@ -226,8 +238,7 @@ function wa_progreso(PDO $db): array
     ], array_slice($feed, 0, 15));
 
     $enCola = $c['en_cola'] + $m['pendientes'];
-    $horasDia = max(1, $ritmo['fin'] - $ritmo['inicio']);
-    $porDia = min($ritmo['tope'], $ritmo['por_minuto'] * 60 * $horasDia);
+    $porDia = wa_envios_por_dia($db);
     return [
         'ritmo'       => $ritmo,
         'texto_ritmo' => wa_ritmo_texto($db),
@@ -302,11 +313,20 @@ function wa_como_llego(PDO $db, string $tipo, int $id): ?array
         $tiempos = ['enviado' => $hora($c['h_env']), 'entregado' => $hora($c['h_ent']), 'leido' => $hora($c['h_lei'])];
         $error = $estado === 'error' ? (string)$c['error_detalle'] : null;
     } else {
-        $st = $db->prepare("SELECT m.*, s.nombre, s.telefono, s.token_panel, s.codigo_promotor, pr.nombre AS profesion, z.nombre AS zona,
+        // Mensaje de la cola: a un registro de la red o, en un envío masivo, a un contacto subido
+        $conContactos = wa_campana_contactos_listo($db);
+        $st = $db->prepare("SELECT m.*, " . ($conContactos
+                                       ? "COALESCE(s.nombre, c.nombre) AS nombre, COALESCE(s.telefono, c.telefono, m.telefono) AS telefono,
+                                          zc.nombre AS c_zona, c.ubicacion AS c_ubicacion, c.lista AS c_lista,"
+                                       : "s.nombre, s.telefono, NULL AS c_lista,") . "
+                                   s.token_panel, s.codigo_promotor, pr.nombre AS profesion, z.nombre AS zona,
                                    u.nombre AS lider, pv.nombre AS puesto, s.mesa, o.nombre AS ocasion, op.nombre AS plantilla_ocasion,
                                    {$dif('m.enviado_at')} AS h_env, {$dif('m.entregado_at')} AS h_ent, {$dif('m.leido_at')} AS h_lei
-                            FROM wa_mensajes m
-                            JOIN simpatizantes s ON s.id = m.simpatizante_id
+                            FROM wa_mensajes m " . ($conContactos
+                                       ? "LEFT JOIN simpatizantes s ON s.id = m.simpatizante_id
+                                          LEFT JOIN wa_contactos c ON c.id = m.contacto_id
+                                          LEFT JOIN zonas zc ON zc.id = c.zona_id"
+                                       : "JOIN simpatizantes s ON s.id = m.simpatizante_id") . "
                             LEFT JOIN wa_ocasiones o ON o.id = m.ocasion_id
                             LEFT JOIN wa_plantillas op ON op.id = o.plantilla_id
                             LEFT JOIN profesiones pr ON pr.id = s.profesion_id
@@ -318,10 +338,13 @@ function wa_como_llego(PDO $db, string $tipo, int $id): ?array
         if (!($m = $st->fetch(PDO::FETCH_ASSOC))) return null;
         $nombrePlantilla = (string)($m['plantilla'] ?: $m['plantilla_ocasion']);
         if ($nombrePlantilla === '') return null;
+        if (!empty($m['contacto_id'])) $m['zona'] = wa_zona_de_contacto($m['c_zona'], $m['c_ubicacion']);
         $tpl = wa_plantilla_por_nombre($db, $nombrePlantilla);
         $valores = $tpl ? wa_valores($db, $m, (string)$tpl['variables']) : [];
         $estado = (string)$m['estado'];
-        $respuesta = null; $nota = $m['ocasion'] ? 'Ocasión: ' . $m['ocasion'] : null;
+        $respuesta = null;
+        $nota = implode(' · ', array_filter([$m['ocasion'] ? 'Ocasión: ' . $m['ocasion'] : '',
+                                             !empty($m['contacto_id']) ? 'Contacto subido (lista «' . $m['c_lista'] . '»)' : ''])) ?: null;
         $persona = ['nombre' => (string)$m['nombre'], 'telefono' => (string)$m['telefono']];
         $tiempos = ['enviado' => $hora($m['h_env']), 'entregado' => $hora($m['h_ent']), 'leido' => $hora($m['h_lei'])];
         $error = $estado === 'error' ? trim(($m['error_codigo'] ? '(' . $m['error_codigo'] . ') ' : '') . (string)$m['error_detalle']) : null;
@@ -698,12 +721,22 @@ function wa_procesar_cola(PDO $db, int $max = 50): array
         $cupo = max(0, wa_ritmo($db)['tope'] - $hoy);
         if ($cupo === 0) { $r['detenido'] = 'Se alcanzó el tope diario de envíos.'; return $r; }
 
+        // Cada mensaje es de un registro de la red o (envíos masivos) de un contacto subido. Un envío a miles
+        // de contactos tarda días: si en ese tiempo el contacto se registró y se dio de baja, tampoco le llega.
+        $conContactos = wa_campana_contactos_listo($db);
         $lote = $db->query(
-            "SELECT m.id, m.clave, m.intentos, s.nombre, s.telefono, s.token_panel, s.codigo_promotor, s.wa_baja_at,
+            "SELECT m.id, m.clave, m.intentos, " . ($conContactos
+                ? "m.contacto_id, COALESCE(s.nombre, c.nombre) AS nombre, COALESCE(s.telefono, c.telefono) AS telefono,
+                   COALESCE(s.wa_baja_at, c.baja_at, (SELECT MAX(sb.wa_baja_at) FROM simpatizantes sb WHERE sb.telefono = c.telefono)) AS wa_baja_at, zc.nombre AS c_zona, c.ubicacion AS c_ubicacion,"
+                : "NULL AS contacto_id, s.nombre, s.telefono, s.wa_baja_at,") . "
+                    s.token_panel, s.codigo_promotor,
                     pr.nombre AS profesion, z.nombre AS zona, u.nombre AS lider, pv.nombre AS puesto, s.mesa,
                     pl.nombre AS plantilla, pl.idioma, pl.variables, pl.extras AS pl_extras
-             FROM wa_mensajes m
-             JOIN simpatizantes s     ON s.id = m.simpatizante_id
+             FROM wa_mensajes m " . ($conContactos
+                ? "LEFT JOIN simpatizantes s ON s.id = m.simpatizante_id
+                   LEFT JOIN wa_contactos c  ON c.id = m.contacto_id
+                   LEFT JOIN zonas zc        ON zc.id = c.zona_id"
+                : "JOIN simpatizantes s ON s.id = m.simpatizante_id") . "
              JOIN wa_ocasiones o      ON o.id = m.ocasion_id
              LEFT JOIN wa_plantillas pl ON pl.id = o.plantilla_id
              LEFT JOIN profesiones pr ON pr.id = s.profesion_id
@@ -722,11 +755,12 @@ function wa_procesar_cola(PDO $db, int $max = 50): array
                                 WHERE id = :id");
 
         foreach ($lote as $m) {
-            if ($m['wa_baja_at'] || !$m['plantilla']) {
-                $omitir->execute(['d' => $m['wa_baja_at'] ? 'Se dio de baja' : 'La ocasión ya no tiene plantilla', 'id' => $m['id']]);
+            if (!$m['telefono'] || $m['wa_baja_at'] || !$m['plantilla']) {
+                $omitir->execute(['d' => !$m['telefono'] ? 'Ya no está en la base o no tiene celular' : ($m['wa_baja_at'] ? 'Se dio de baja' : 'La ocasión ya no tiene plantilla'), 'id' => $m['id']]);
                 $r['omitidos']++;
                 continue;
             }
+            if ($m['contacto_id']) $m['zona'] = wa_zona_de_contacto($m['c_zona'], $m['c_ubicacion']);
             $res = wa_enviar_plantilla($m['telefono'], $m['plantilla'], $m['idioma'] ?: 'es', wa_valores($db, $m, $m['variables']), wa_media_de_plantilla($m['pl_extras']));
             if ($res['ok']) {
                 $ok->execute(['w' => $res['wamid'], 't' => $m['telefono'], 'p' => $m['plantilla'], 'id' => $m['id']]);
@@ -857,8 +891,8 @@ function wa_procesar_webhook(PDO $db, array $payload): array
                     // Pide borrar sus datos: deja de recibir mensajes ya y la solicitud llega a Admin › Datos personales
                     $resp = 'No encontramos un registro con este número. Si te registraste con otro celular, haz la solicitud en ' . wa_sitio() . '/eliminar-datos/';
                     if (!$simpId && ($contacto = wa_contacto_por_telefono($db, $tel))) {
-                        // Contacto de una base externa: se borra de inmediato de la lista de invitados
-                        $db->prepare('DELETE FROM wa_contactos WHERE id = :id')->execute(['id' => $contacto['id']]);
+                        // Contacto de una base externa: se borra de inmediato de la lista de invitados (y sus envíos masivos)
+                        datos_borrar_contacto($db, (int)$contacto['id']);
                         $r['bajas']++;
                         $resp = 'Listo, borramos tus datos de nuestra lista de contactos y no te volveremos a escribir. ¡Gracias!';
                     }
@@ -881,6 +915,9 @@ function wa_procesar_webhook(PDO $db, array $payload): array
                     if (wa_configurado()) wa_enviar_texto($tel, 'Listo, no volverás a recibir mensajes automáticos de la campaña. Si cambias de opinión, responde VOLVER. ¡Gracias!');
                 } elseif (!$simpId && in_array($palabra, WA_PALABRAS_BAJA, true) && ($contacto = wa_contacto_por_telefono($db, $tel))) {
                     $db->prepare("UPDATE wa_contactos SET baja_at = NOW(), envio_estado = IF(envio_estado = 'en_cola', 'pendiente', envio_estado) WHERE id = :id")->execute(['id' => $contacto['id']]);
+                    if (wa_campana_contactos_listo($db)) {
+                        $db->prepare("UPDATE wa_mensajes SET estado = 'omitido', error_detalle = 'Se dio de baja' WHERE contacto_id = :id AND estado = 'pendiente'")->execute(['id' => $contacto['id']]);
+                    }
                     $r['bajas']++;
                     if (wa_configurado()) wa_enviar_texto($tel, 'Listo, no volverás a recibir mensajes de la campaña. Si cambias de opinión, responde VOLVER. ¡Gracias!');
                 } elseif (!$simpId && in_array($palabra, WA_PALABRAS_VOLVER, true) && ($contacto = wa_contacto_por_telefono($db, $tel))) {

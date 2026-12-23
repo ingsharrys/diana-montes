@@ -37,7 +37,7 @@ $colorEstado = ['pendiente' => 'tag-gold', 'atendida' => 'tag-green', 'cerrada' 
   <p class="muted small" style="margin-bottom:10px;line-height:1.6">
     Llegan desde <b>/eliminar-datos/</b> y por WhatsApp cuando alguien escribe <b>ELIMINAR MIS DATOS</b>; en ese caso ya se dio de baja de los mensajes.
     La ley da <b>15 días hábiles</b> para responder (10 para consultas). Antes de borrar, revisa que el documento y el celular coincidan con el registro.
-    Al eliminar se borran el registro, sus mensajes, tareas y sesiones de la app; sus invitados pasan a quien lo invitó, y la solicitud queda con los datos ocultos como prueba.
+    Al eliminar se borran el registro, su ficha en Contactos, sus mensajes, tareas y sesiones de la app; sus invitados pasan a quien lo invitó, y la solicitud queda con los datos ocultos como prueba.
   </p>
   <div class="tbl-wrap">
   <table class="cola">
@@ -54,8 +54,9 @@ $colorEstado = ['pendiente' => 'tag-gold', 'atendida' => 'tag-green', 'cerrada' 
       <td><?= e($s['nombre']) ?><br><span class="muted small">Doc. <?= e($s['documento'] ?? '—') ?> · Cel. <?= e($s['telefono'] ?? '—') ?></span></td>
       <td>
         <?php if ($s['estado'] === 'pendiente'): ?>
-          <span class="tag <?= $coTag ?>"><?= $coTxt ?></span>
+          <?php if ($s['contacto']): ?><span class="tag tag-gold">No se registró</span><?php else: ?><span class="tag <?= $coTag ?>"><?= $coTxt ?></span><?php endif; ?>
           <?php if ($s['registro_nombre']): ?><br><span class="small"><b><?= e($s['registro_nombre']) ?></b> · <?= e($s['registro_documento']) ?> · <?= e($s['registro_telefono']) ?></span><?php endif; ?>
+          <?php if ($s['contacto']): ?><br><span class="small">Está en Contactos subidos («<?= e($s['contacto']['lista']) ?>»): <b><?= e($s['contacto']['nombre']) ?></b> · <?= e($s['contacto']['documento'] ?? '—') ?> · <?= e($s['contacto']['telefono']) ?></span><?php endif; ?>
         <?php else: ?><span class="muted small">—</span><?php endif; ?>
       </td>
       <td><span class="tag <?= $colorEstado[$s['estado']] ?>"><?= e(SOLICITUD_ESTADOS[$s['estado']][0]) ?></span>
@@ -63,9 +64,9 @@ $colorEstado = ['pendiente' => 'tag-gold', 'atendida' => 'tag-green', 'cerrada' 
         <?php if ($s['respuesta']): ?><br><span class="small"><?= e($s['respuesta']) ?></span><?php endif; ?></td>
       <td>
         <?php if ($s['estado'] === 'pendiente'): ?>
-          <?php if ($s['simpatizante_id'] && in_array($s['tipo'], ['eliminar', 'revocar'], true)): ?>
+          <?php if (($s['simpatizante_id'] || $s['contacto']) && in_array($s['tipo'], ['eliminar', 'revocar'], true)): ?>
           <form method="post" action="<?= url('datos/eliminar/' . (int)$s['id']) ?>" style="margin-bottom:8px"
-                onsubmit="return confirm('¿Eliminar todos los datos de <?= e(addslashes((string)$s['registro_nombre'])) ?>? No se puede deshacer.')">
+                onsubmit="return confirm('¿Eliminar todos los datos de <?= e(addslashes((string)($s['registro_nombre'] ?? $s['contacto']['nombre'] ?? ''))) ?>? No se puede deshacer.')">
             <?= \Core\Csrf::campo() ?>
             <button class="btn btn-primary btn-mini" type="submit">Eliminar sus datos</button>
           </form>

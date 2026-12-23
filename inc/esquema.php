@@ -442,6 +442,9 @@ function esquema_pasos(): array
               KEY idx_contacto_envio (envio_estado, encolado_at),
               KEY idx_contacto_lista (lista)
             ) DEFAULT CHARSET=utf8mb4", 'contactos por invitar (bases de Excel que aún no son parte de la red)'],
+        // Los mensajes masivos también llegan a los contactos subidos: cada mensaje es de un registro o de un contacto
+        ['wa_mensajes', 'contacto_id', 'ALTER TABLE wa_mensajes MODIFY simpatizante_id INT NULL, ADD COLUMN contacto_id INT NULL AFTER simpatizante_id,
+              ADD UNIQUE KEY uq_wa_msg_contacto (contacto_id, ocasion_id, clave)', 'mensajes masivos a los contactos subidos'],
 
         // ---------- Fechas especiales (calendario) y su saludo por WhatsApp ----------
         // La tabla ya existe donde se instaló con el SQL del módulo; aquí se crea igual para instalaciones nuevas.

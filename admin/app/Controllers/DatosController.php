@@ -32,6 +32,9 @@ class DatosController extends Controller
             $st = $db->prepare($sql . ' ORDER BY d.id DESC LIMIT 200');
             $st->execute($p);
             $lista = $st->fetchAll();
+            // Quien no se registró puede estar en una base subida (Contactos por invitar)
+            foreach ($lista as &$fila) $fila['contacto'] = $fila['estado'] === 'pendiente' && !$fila['simpatizante_id'] ? solicitud_contacto($db, $fila) : null;
+            unset($fila);
             $conteo = $db->query('SELECT estado, COUNT(*) FROM solicitudes_datos GROUP BY estado')->fetchAll(\PDO::FETCH_KEY_PAIR);
         }
         $this->vista('datos/index', [
@@ -52,14 +55,15 @@ class DatosController extends Controller
         $this->validarCsrf();
         $db = Database::conexion();
         $sol = $this->solicitud((int)$id);
-        if (!$sol['simpatizante_id']) {
-            Session::flash('error', 'Esta solicitud no corresponde a ningún registro: ciérrala indicando que no se encontraron datos.');
+        $contacto = $sol['simpatizante_id'] ? null : solicitud_contacto($db, $sol);
+        if (!$sol['simpatizante_id'] && !$contacto) {
+            Session::flash('error', 'Esta solicitud no corresponde a ningún registro ni contacto subido: ciérrala indicando que no se encontraron datos.');
             $this->redirigir('datos');
         }
         try {
-            $nombre = datos_eliminar_simpatizante($db, (int)$sol['simpatizante_id']);
+            $nombre = $contacto ? datos_eliminar_contacto($db, $contacto) : datos_eliminar_simpatizante($db, (int)$sol['simpatizante_id']);
             solicitud_cerrar($db, (int)$sol['id'], 'atendida', 'Tus datos fueron eliminados de la plataforma de la campaña.', Auth::id(), true);
-            Auditoria::registrar('datos_eliminados', $sol['radicado'] . ' · registro #' . (int)$sol['simpatizante_id'] . ' borrado por solicitud del titular');
+            Auditoria::registrar('datos_eliminados', $sol['radicado'] . ($contacto ? ' · contacto subido #' . (int)$contacto['id'] : ' · registro #' . (int)$sol['simpatizante_id']) . ' borrado por solicitud del titular');
             Session::flash('ok', 'Se eliminaron los datos de ' . $nombre . ' y la solicitud ' . $sol['radicado'] . ' quedó atendida.');
         } catch (\Throwable $e) {
             Session::flash('error', 'No se pudieron eliminar los datos: ' . $e->getMessage());

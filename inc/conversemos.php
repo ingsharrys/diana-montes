@@ -104,8 +104,15 @@ function conv_origen(PDO $db, ?int $simpId, ?string $contexto, bool $esBoton = f
     if (!$simpId) {
         // Contacto que escribió "si" a mano en los 7 días siguientes a su invitación
         $c = $telefono ? wa_contacto_por_telefono($db, $telefono) : null;
-        return $c && $c['enviado_at'] && strtotime($c['enviado_at']) >= time() - 7 * 86400 && in_array($c['plantilla'], CONV_PLANTILLAS_INICIO, true)
-            ? ['campana_id' => 0] : null;
+        if (!$c) return null;
+        if ($c['enviado_at'] && strtotime($c['enviado_at']) >= time() - 7 * 86400 && in_array($c['plantilla'], CONV_PLANTILLAS_INICIO, true)) return ['campana_id' => 0];
+        // ...o a un envío masivo con el mensaje de inicio
+        if (!wa_campana_contactos_listo($db)) return null;
+        $st = $db->prepare("SELECT clave FROM wa_mensajes WHERE contacto_id = :c AND plantilla IN (" . conv_lista_inicio($db) . ")
+                              AND enviado_at >= NOW() - INTERVAL 7 DAY ORDER BY enviado_at DESC LIMIT 1");
+        $st->execute(['c' => $c['id']]);
+        $clave = $st->fetchColumn();
+        return $clave === false ? null : ['campana_id' => conv_campana_de_clave((string)$clave)];
     }
     $st = $db->prepare("SELECT clave FROM wa_mensajes WHERE simpatizante_id = :s AND plantilla IN (" . conv_lista_inicio($db) . ")
                           AND enviado_at >= NOW() - INTERVAL 7 DAY ORDER BY enviado_at DESC LIMIT 1");
