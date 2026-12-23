@@ -80,9 +80,14 @@ class WhatsApp extends Model
 
     public function erroresRecientes(int $limite = 8): array
     {
+        // También los envíos masivos a contactos subidos
+        $conContactos = wa_campana_contactos_listo($this->db);
         return $this->consultar(
-            "SELECT m.error_codigo, m.error_detalle, m.error_at, m.plantilla, s.nombre, o.nombre AS ocasion
-             FROM wa_mensajes m JOIN simpatizantes s ON s.id = m.simpatizante_id JOIN wa_ocasiones o ON o.id = m.ocasion_id
+            "SELECT m.error_codigo, m.error_detalle, m.error_at, m.plantilla, " . ($conContactos ? 'COALESCE(s.nombre, c.nombre)' : 's.nombre') . " AS nombre, o.nombre AS ocasion
+             FROM wa_mensajes m " . ($conContactos
+                ? 'LEFT JOIN simpatizantes s ON s.id = m.simpatizante_id LEFT JOIN wa_contactos c ON c.id = m.contacto_id'
+                : 'JOIN simpatizantes s ON s.id = m.simpatizante_id') . "
+             JOIN wa_ocasiones o ON o.id = m.ocasion_id
              WHERE m.estado = 'error' ORDER BY m.error_at DESC, m.id DESC LIMIT " . (int)$limite
         );
     }
@@ -202,15 +207,21 @@ class WhatsApp extends Model
     /** Respuestas recibidas después de cada campaña, de quienes la recibieron (aprox.: primeras 72 h). */
     public function respuestasPorCampana(): array
     {
-        $filas = $this->consultar(
-            "SELECT c.id, COUNT(DISTINCT e.id) AS n
-             FROM wa_campanas c
-             JOIN wa_mensajes m ON m.ocasion_id = c.ocasion_id AND m.enviado_at IS NOT NULL
-             JOIN wa_entrantes e ON e.simpatizante_id = m.simpatizante_id
-                  AND e.recibido_at >= m.enviado_at AND e.recibido_at < m.enviado_at + INTERVAL 3 DAY
-             GROUP BY c.id"
-        );
-        return array_column($filas, 'n', 'id');
+        $de = ['e.simpatizante_id = m.simpatizante_id'];
+        // Los contactos subidos no son registros: su respuesta se reconoce por el celular al que se envió
+        if (wa_campana_contactos_listo($this->db)) $de[] = 'm.contacto_id IS NOT NULL AND e.telefono = CONVERT(m.telefono USING utf8mb4) COLLATE utf8mb4_general_ci';
+        $r = [];
+        foreach ($de as $quien) {
+            foreach ($this->consultar(
+                "SELECT c.id, COUNT(DISTINCT e.id) AS n
+                 FROM wa_campanas c
+                 JOIN wa_mensajes m ON m.ocasion_id = c.ocasion_id AND m.enviado_at IS NOT NULL
+                 JOIN wa_entrantes e ON $quien
+                      AND e.recibido_at >= m.enviado_at AND e.recibido_at < m.enviado_at + INTERVAL 3 DAY
+                 GROUP BY c.id"
+            ) as $f) $r[$f['id']] = ($r[$f['id']] ?? 0) + (int)$f['n'];
+        }
+        return $r;
     }
 
     /** "Conversemos" por envío masivo: cuántos dijeron Sí, No y cuántos completaron el chat de datos. */
@@ -221,7 +232,21 @@ class WhatsApp extends Model
             "SELECT campana_id, SUM(respuesta = 'si') AS si, SUM(respuesta = 'no') AS no, SUM(completado_at IS NOT NULL) AS datos
              FROM wa_conversemos GROUP BY campana_id"
         );
-        return array_column($filas, null, 'campana_id');
+        $r = array_column($filas, null, 'campana_id');
+        // Los contactos subidos guardan su Sí o No en su propia ficha (y "datos" es que ya se registraron)
+        if (wa_campana_contactos_listo($this->db)) {
+            foreach ($this->consultar(
+                "SELECT c.id AS campana_id, SUM(k.respuesta = 'si') AS si, SUM(k.respuesta = 'no') AS no, SUM(k.registrado_at >= m.enviado_at) AS datos
+                 FROM wa_campanas c
+                 JOIN wa_mensajes m  ON m.ocasion_id = c.ocasion_id AND m.contacto_id IS NOT NULL AND m.plantilla IN (" . conv_lista_inicio($this->db) . ")
+                 JOIN wa_contactos k ON k.id = m.contacto_id AND k.respondio_at >= m.enviado_at AND k.respondio_at < m.enviado_at + INTERVAL 7 DAY
+                 GROUP BY c.id"
+            ) as $f) {
+                foreach (['si', 'no', 'datos'] as $k) $f[$k] = (int)$f[$k] + (int)($r[$f['campana_id']][$k] ?? 0);
+                $r[$f['campana_id']] = $f;
+            }
+        }
+        return $r;
     }
 
     /** Últimas respuestas al chat de datos (con lo que cada persona sueña para Garzón). */

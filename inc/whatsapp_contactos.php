@@ -382,6 +382,14 @@ function wa_contactos_enviados_hoy(PDO $db): int
     return wa_contactos_listo($db) ? (int)$db->query('SELECT COUNT(*) FROM wa_contactos WHERE enviado_at >= CURDATE()')->fetchColumn() : 0;
 }
 
+/** Barrio de un contacto para las plantillas: el reconocido, el que traía el Excel o, sin dato, Garzón. */
+function wa_zona_de_contacto(?string $zona, ?string $ubicacion): string
+{
+    if ((string)$zona !== '') return (string)$zona;
+    $u = trim((string)$ubicacion);
+    return $u !== '' ? mb_convert_case(mb_strtolower($u), MB_CASE_TITLE) : 'Garzón';
+}
+
 /** Valores de las variables de la plantilla para un contacto. */
 function wa_contactos_valores(PDO $db, array $c, string $variables): array
 {
@@ -391,7 +399,7 @@ function wa_contactos_valores(PDO $db, array $c, string $variables): array
             // Sin dato, la variable va en blanco (wa_limpiar_parametro): nunca uno de ejemplo
             'primer_nombre' => mb_convert_case(mb_strtolower((string)strtok((string)$c['nombre'], ' ')), MB_CASE_TITLE),
             'nombre'        => (string)$c['nombre'],
-            'zona'          => $c['zona_nombre'] ?: ($c['ubicacion'] ? mb_convert_case(mb_strtolower($c['ubicacion']), MB_CASE_TITLE) : 'Garzón'),
+            'zona'          => wa_zona_de_contacto($c['zona_nombre'] ?? null, $c['ubicacion'] ?? null),
             default         => '',
         };
     }

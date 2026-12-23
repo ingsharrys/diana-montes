@@ -133,7 +133,8 @@ function solicitudes_recientes_ip(PDO $db, string $ip): int
 
 /**
  * Borra todo lo que la plataforma guarda de un simpatizante: su registro, sus
- * mensajes de WhatsApp, sus tareas, sus sesiones de la app y sus códigos.
+ * mensajes de WhatsApp, su ficha en Contactos (si venía de una base subida),
+ * sus tareas, sus sesiones de la app y sus códigos.
  * Sus invitados pasan a quien lo invitó. Devuelve el nombre o null si no existe.
  */
 function datos_eliminar_simpatizante(PDO $db, int $id): ?string
@@ -148,6 +149,11 @@ function datos_eliminar_simpatizante(PDO $db, int $id): ?string
         $ej('UPDATE simpatizantes SET referido_por = :padre WHERE referido_por = :id', ['padre' => $s['referido_por'], 'id' => $id]);
         if (esquema_tiene($db, 'wa_mensajes'))        $ej('DELETE FROM wa_mensajes WHERE simpatizante_id = :id', ['id' => $id]);
         if (esquema_tiene($db, 'wa_entrantes'))       $ej('DELETE FROM wa_entrantes WHERE simpatizante_id = :id OR telefono = :t', ['id' => $id, 't' => $s['telefono']]);
+        if (esquema_tiene($db, 'wa_contactos')) {
+            $st = $db->prepare('SELECT id FROM wa_contactos WHERE simpatizante_id = :id OR telefono = :t');
+            $st->execute(['id' => $id, 't' => (string)$s['telefono']]);
+            foreach ($st->fetchAll(PDO::FETCH_COLUMN) as $contacto) datos_borrar_contacto($db, (int)$contacto);
+        }
         if (esquema_tiene($db, 'tarea_asignaciones')) $ej('DELETE FROM tarea_asignaciones WHERE simpatizante_id = :id', ['id' => $id]);
         if (esquema_tiene($db, 'tareas', 'creada_por_simpatizante')) $ej('UPDATE tareas SET creada_por_simpatizante = NULL WHERE creada_por_simpatizante = :id', ['id' => $id]);
         if (esquema_tiene($db, 'api_tokens'))         $ej("DELETE FROM api_tokens WHERE tipo = 'simpatizante' AND sujeto_id = :id", ['id' => $id]);
@@ -160,6 +166,41 @@ function datos_eliminar_simpatizante(PDO $db, int $id): ?string
     }
     if ($s['referido_por'] && function_exists('red_actualizar_puntos')) red_actualizar_puntos($db, (int)$s['referido_por']);
     return $s['nombre'];
+}
+
+/** Borra la ficha de un contacto subido y sus mensajes masivos (también los que esperaban en la cola). */
+function datos_borrar_contacto(PDO $db, int $id): void
+{
+    if (esquema_tiene($db, 'wa_mensajes', 'contacto_id')) $db->prepare('DELETE FROM wa_mensajes WHERE contacto_id = :id')->execute(['id' => $id]);
+    $db->prepare('DELETE FROM wa_contactos WHERE id = :id')->execute(['id' => $id]);
+}
+
+/** Contacto subido (base de Excel) al que corresponde una solicitud, por celular o por documento. Null si no está. */
+function solicitud_contacto(PDO $db, array $sol): ?array
+{
+    if (!esquema_tiene($db, 'wa_contactos')) return null;
+    foreach (['telefono', 'documento'] as $dato) {
+        if ((string)($sol[$dato] ?? '') === '') continue;
+        $st = $db->prepare("SELECT id, nombre, telefono, documento, lista FROM wa_contactos WHERE $dato = :v LIMIT 1");
+        $st->execute(['v' => (string)$sol[$dato]]);
+        if ($c = $st->fetch(PDO::FETCH_ASSOC)) return $c;
+    }
+    return null;
+}
+
+/** Borra a un contacto subido que nunca se registró: su ficha, sus mensajes y lo que escribió. Devuelve su nombre. */
+function datos_eliminar_contacto(PDO $db, array $contacto): string
+{
+    $db->beginTransaction();
+    try {
+        if (esquema_tiene($db, 'wa_entrantes')) $db->prepare('DELETE FROM wa_entrantes WHERE simpatizante_id IS NULL AND telefono = :t')->execute(['t' => (string)$contacto['telefono']]);
+        datos_borrar_contacto($db, (int)$contacto['id']);
+        $db->commit();
+    } catch (Throwable $e) {
+        $db->rollBack();
+        throw $e;
+    }
+    return (string)$contacto['nombre'];
 }
 
 /**

@@ -689,6 +689,11 @@ class WhatsappController extends Controller
             $cat = new \Models\Catalogo();
             $datos += [
                 'plantillas'  => wa_plantillas_para_envio($db),
+                // Bases: registros de la red y contactos subidos (con sus listas)
+                'contactosListos' => wa_campana_contactos_listo($db),
+                'baseContactos'   => wa_campana_bases_contactos($db),
+                'baseRed'         => wa_campana_contar($db, wa_campana_filtros([]))['recibiran'],
+                'porDia'          => wa_envios_por_dia($db),
                 'zonas'       => $cat->zonas(),
                 'lideres'     => $cat->lideres(),
                 'puestos'     => $cat->puestos(),
@@ -696,7 +701,6 @@ class WhatsappController extends Controller
                 'promotores'  => $db->query(
                     "SELECT s.id, s.nombre, COUNT(i.id) AS invitados FROM simpatizantes s JOIN simpatizantes i ON i.referido_por = s.id
                      GROUP BY s.id, s.nombre ORDER BY invitados DESC, s.nombre LIMIT 300")->fetchAll(\PDO::FETCH_ASSOC),
-                'cupo'        => $wa->cupoHoy(),
                 'previo'      => Session::get('wa_campana_borrador') ?? [],
             ];
             Session::set('wa_campana_borrador', null);
@@ -739,6 +743,10 @@ class WhatsappController extends Controller
         foreach (wa_plantillas_para_envio($db) as $p) if ((int)$p['id'] === $plantillaId) $plantilla = $p;
         if (mb_strlen($nombre) < 3) $volver('Ponle un nombre al envío (ej. "Invitación cierre de campaña").');
         if (!$plantilla) $volver('Elige una plantilla aprobada por Meta.');
+        if ($f['base'] !== 'red') {
+            if (!wa_campana_contactos_listo($db)) $volver('Para enviar a los contactos subidos, primero pulsa «Actualizar plataforma» en la Vista rápida.');
+            if ($motivo = wa_campana_motivo_no_contactos($plantilla)) $volver('La plantilla «' . $plantilla['nombre'] . '» ' . $motivo . '. Elige una que solo use el nombre, el barrio o tu mensaje.');
+        }
         $usaTexto = in_array('texto_campana', explode(',', (string)$plantilla['variables']), true);
         if ($usaTexto && mb_strlen($texto) < 5) $volver('Escribe el mensaje que va dentro de la plantilla.');
         if ($usaTexto && mb_strlen($texto) > 700) $volver('El mensaje no puede pasar de 700 caracteres.');
@@ -751,7 +759,7 @@ class WhatsappController extends Controller
         $conteo = wa_campana_contar($db, $f);
         if ($conteo['recibiran'] === 0) $volver('Con esos filtros no hay nadie que pueda recibir el mensaje.');
         if ((int)($_POST['confirmar_total'] ?? -1) !== $conteo['recibiran'] && wa_campana_es_todos($f)) {
-            $volver('Confirma el número de personas antes de enviar a todos los registros.');
+            $volver('Confirma el número de personas antes de enviar a ' . ['red' => 'todos los registros', 'contactos' => 'todos los contactos subidos', 'ambos' => 'todos los registros y contactos'][$f['base']] . '.');
         }
 
         $id = $wa->crearCampana([
@@ -761,11 +769,11 @@ class WhatsappController extends Controller
         ]);
         $encolados = $programada ? 0 : wa_campana_lanzar($db, $id);
         Auditoria::registrar('wa_campana_creada', "#$id $nombre · " . ($programada ? "programada $programada" : "$encolados en cola") . ' · ' . wa_campana_resumen($db, $f));
-        $dias = (int)ceil(max(1, $conteo['recibiran']) / max(1, wa_ritmo($db)['tope']));
+        $dias = (int)ceil(max(1, $conteo['recibiran']) / wa_envios_por_dia($db));
         Session::flash('ok', $programada
             ? 'Envío programado para el ' . date('d/m/Y \a \l\a\s g:i a', strtotime($programada)) . ' (' . number_format($conteo['recibiran'], 0, ',', '.') . ' personas).'
             : number_format($encolados, 0, ',', '.') . ' mensajes en cola. Salen en los próximos minutos'
-              . ($dias > 1 ? " y, por el tope diario, tardan unos $dias días en salir todos" : '') . '.');
+              . ($dias > 1 ? " y, al ritmo de envío, tardan unos $dias días en salir todos" : '') . '.');
         $this->redirigir('whatsapp/campanas');
     }
 
