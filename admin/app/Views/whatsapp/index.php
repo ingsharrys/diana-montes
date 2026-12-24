@@ -82,7 +82,8 @@
       <tr>
         <td class="muted small"><?= fecha_co($er['error_at']) ?></td>
         <td><b><?= e(promotor_nombre_corto($er['nombre'])) ?></b><br><span class="muted small"><?= e($er['ocasion']) ?></span></td>
-        <td><span class="tag tag-gold"><?= e($er['error_codigo']) ?></span> <span class="small"><?= e($er['error_detalle']) ?></span></td>
+        <?php $motivo = wa_motivo_entrega($er['error_codigo']); ?>
+        <td><span class="tag tag-gold"><?= e($er['error_codigo']) ?></span> <?= $motivo ? '<b class="small">' . e($motivo['titulo']) . '</b><br>' : '' ?><span class="small <?= $motivo ? 'muted' : '' ?>"><?= e($er['error_detalle']) ?></span></td>
       </tr>
       <?php endforeach; ?>
     </table>

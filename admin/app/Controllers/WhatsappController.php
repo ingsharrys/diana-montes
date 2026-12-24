@@ -67,6 +67,10 @@ class WhatsappController extends Controller
             $reemplazos = wa_reemplazar_plantillas(Database::conexion());
             if ($cambio = wa_reemplazos_texto($reemplazos)) Auditoria::registrar('wa_plantillas_reemplazadas', $cambio);
             $datos += ['plantillas' => (new WhatsApp())->plantillas(), 'reemplazos' => $reemplazos, 'cambio' => $cambio];
+            if ($datos['esDireccion']) {
+                $db = Database::conexion();
+                $datos += ['pruebas' => wa_pruebas_recientes($db), 'pruebasListo' => wa_pruebas_listo($db), 'ultima' => Session::get('wa_prueba', [])];
+            }
         }
         $datos['borrador'] = Session::get('wa_borrador');
         Session::set('wa_borrador', null);
@@ -365,24 +369,47 @@ class WhatsappController extends Controller
         $this->redirigir('whatsapp');
     }
 
-    /** Envía una plantilla de prueba a un número (con datos de ejemplo). */
+    /** Envía una plantilla de prueba a un celular. Lo que Meta avise después (llegó, o por qué no) se ve en la misma página. */
     public function prueba(): void
     {
         $wa = $this->accion('whatsapp/plantillas');
+        $db = Database::conexion();
         $tel = normalizar_celular((string)($_POST['telefono'] ?? ''));
+        $nombre = normalizar_nombre((string)($_POST['nombre_prueba'] ?? ''));
         $p = $wa->plantilla((int)($_POST['plantilla_id'] ?? 0));
         if (!preg_match('/^3\d{9}$/', $tel) || !$p) { Session::flash('error', 'Escribe un celular válido (10 dígitos) y elige la plantilla.'); $this->redirigir('whatsapp/plantillas'); }
         if (!wa_configurado()) { Session::flash('error', 'Faltan las credenciales de WhatsApp en config.php.'); $this->redirigir('whatsapp/plantillas'); }
+        Session::set('wa_prueba', ['plantilla_id' => (int)$p['id'], 'telefono' => $tel, 'nombre' => $nombre]);   // para repetirla sin escribir todo otra vez
 
+        // Se anota antes de enviarla: el aviso de Meta puede llegar en cualquier momento
+        $id = wa_pruebas_listo($db) ? wa_prueba_crear($db, $tel, $p['nombre']) : null;
         // Datos reales de ese celular (en la red o en los contactos); el nombre escrito manda.
         // Si no hay nombre, la variable va en blanco: nunca se inventa uno.
-        $valores = wa_valores_prueba(Database::conexion(), $tel, (string)$p['variables'], normalizar_nombre((string)($_POST['nombre_prueba'] ?? '')));
+        $valores = wa_valores_prueba($db, $tel, (string)$p['variables'], $nombre);
         $r = wa_enviar_plantilla($tel, $p['nombre'], $p['idioma'], array_pad($valores, (int)$p['num_variables'], ''), wa_media_de_plantilla($p['extras'] ?? null));
+        if ($id) wa_prueba_respuesta($db, $id, $r);
         Auditoria::registrar('wa_prueba', $p['nombre'] . ' a ' . enmascarar($tel) . ' · ' . ($r['ok'] ? 'ok' : $r['codigo']));
+        if ($id) {
+            wa_numero_campana($db, true);
+            $this->redirigir('whatsapp/plantillas#prueba');   // ahí se ve en vivo si llegó
+        }
         Session::flash($r['ok'] ? 'ok' : 'error', $r['ok']
-            ? 'Prueba enviada a ' . enmascarar($tel) . '. Revisa ese WhatsApp.'
+            ? 'Meta aceptó la prueba para ' . enmascarar($tel) . ', pero eso no asegura que llegue. Para ver aquí si llegó o por qué no, pulsa "Actualizar plataforma" en la Vista rápida.'
             : 'Meta rechazó la prueba (' . $r['codigo'] . '): ' . $r['detalle']);
         $this->redirigir('whatsapp/plantillas');
+    }
+
+    /** GET whatsapp/pruebas: las últimas pruebas con lo que Meta ha avisado, para verlas en vivo (JSON con el HTML). */
+    public function pruebas(): void
+    {
+        Auth::requerirRol('direccion');
+        header('Content-Type: application/json; charset=utf-8');
+        header('Cache-Control: no-store');
+        $pruebas = wa_pruebas_recientes(Database::conexion());
+        ob_start();
+        require __DIR__ . '/../Views/whatsapp/_pruebas.php';
+        echo json_encode(['ok' => true, 'html' => ob_get_clean(), 'vivo' => wa_pruebas_en_vivo($pruebas)], JSON_UNESCAPED_UNICODE);
+        exit;
     }
 
     /* ======================= Textos del chat tipo WhatsApp ======================= */

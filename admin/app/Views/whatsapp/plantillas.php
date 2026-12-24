@@ -137,19 +137,45 @@ $verCambio = array_filter($reemplazos, fn($f) => $f['estado'] !== 'hecho' || $f[
 </section>
 
 <?php if ($esDireccion): ?>
-<section class="card" style="margin-top:16px">
+<section class="card" id="prueba">
   <h3>Enviar una prueba</h3>
-  <form method="post" action="<?= url('whatsapp/prueba') ?>" class="editar-meta" style="margin-top:0;flex-wrap:wrap">
+  <form method="post" action="<?= url('whatsapp/prueba') ?>" class="editar-meta" id="fPrueba" style="margin-top:0;flex-wrap:wrap">
     <?= \Core\Csrf::campo() ?>
     <select name="plantilla_id" style="flex:1;min-width:160px;border:1.5px solid var(--line);border-radius:9px;padding:8px" aria-label="Plantilla">
-      <?php foreach ($plantillas as $p): if (!$p['compatible'] || $p['estado_meta'] !== 'APPROVED') continue; ?><option value="<?= (int)$p['id'] ?>"><?= e($p['nombre']) ?></option><?php endforeach; ?>
+      <?php foreach ($plantillas as $p): if (!$p['compatible'] || $p['estado_meta'] !== 'APPROVED') continue; ?><option value="<?= (int)$p['id'] ?>" <?= (int)$p['id'] === ($ultima['plantilla_id'] ?? 0) ? 'selected' : '' ?>><?= e($p['nombre']) ?></option><?php endforeach; ?>
     </select>
-    <input type="tel" name="telefono" data-tipo="celular" pattern="3[0-9]{9}" title="10 dígitos, empieza por 3" placeholder="Tu celular: 3XX XXX XXXX" aria-label="Celular de prueba" required>
-    <input type="text" name="nombre_prueba" maxlength="80" placeholder="Nombre para la prueba (opcional)" aria-label="Nombre para la prueba" style="min-width:180px">
+    <input type="tel" name="telefono" value="<?= e($ultima['telefono'] ?? '') ?>" data-tipo="celular" pattern="3[0-9]{9}" title="10 dígitos, empieza por 3" placeholder="Tu celular: 3XX XXX XXXX" aria-label="Celular de prueba" required>
+    <input type="text" name="nombre_prueba" value="<?= e($ultima['nombre'] ?? '') ?>" maxlength="80" placeholder="Nombre para la prueba (opcional)" aria-label="Nombre para la prueba" style="min-width:180px">
     <button class="btn btn-gold btn-mini" type="submit" <?= $configurado ? '' : 'disabled' ?>>Enviar prueba</button>
   </form>
+  <div id="pruebas" aria-live="polite"><?php require __DIR__ . '/_pruebas.php'; ?></div>
+  <?php if (!$pruebasListo): ?><p class="small nota-base">Para ver aquí si cada prueba llegó al celular o por qué no, pulsa <b>Actualizar plataforma</b> en la Vista rápida.</p><?php endif; ?>
   <p class="muted small nota">Solo plantillas aprobadas. Se usan los datos reales de ese celular (si está en la red o en los contactos) y el nombre que escribas manda.
     Si no hay nombre, esa parte llega en blanco: nunca se inventa uno. Solo el texto de un envío masivo, la tarea y el nivel van de ejemplo.</p>
+  <script>
+  (function () {
+    const form = document.getElementById('fPrueba'), caja = document.getElementById('pruebas'), boton = form.querySelector('button');
+    // Un solo envío por clic: cada prueba cuenta para el límite de marketing de Meta
+    form.addEventListener('submit', () => { boton.textContent = 'Enviando…'; setTimeout(() => { boton.disabled = true; }, 0); });
+    window.addEventListener('pageshow', e => { if (e.persisted) location.reload(); });   // al volver con «atrás»
+
+    // Meta avisa si llegó unos segundos después: se mira cada 3 segundos el primer minuto y luego cada 10
+    const URL_P = <?= json_encode(url('whatsapp/pruebas')) ?>;
+    let html = '', vueltas = 0, fallos = 0;
+    async function mirar() {
+      let sigue = true;
+      if (!document.hidden) {
+        try {
+          const r = await (await fetch(URL_P, { credentials: 'same-origin', cache: 'no-store' })).json();
+          if (r.html !== html) { html = r.html; caja.innerHTML = html; }
+          sigue = r.vivo; fallos = 0;
+        } catch (e) { sigue = ++fallos < 5; }   // sin internet o la sesión se cerró
+      }
+      if (sigue) setTimeout(mirar, ++vueltas < 20 ? 3000 : 10000);
+    }
+    if (<?= json_encode(wa_pruebas_en_vivo($pruebas)) ?>) setTimeout(mirar, 2000);
+  })();
+  </script>
 </section>
 <?php endif; ?>
 
