@@ -368,6 +368,11 @@ function esquema_pasos(): array
               created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
               KEY idx_wa_campana_estado (estado, programada_para)
             ) DEFAULT CHARSET=utf8mb4", 'mensajes masivos de WhatsApp (campañas por zona, líder, puesto…)'],
+        // Pausar un envío, cambiarle la plantilla y seguir con quienes faltan. "cambios" guarda en JSON las
+        // plantillas y textos anteriores del envío: así se sabe con cuál le llegó a cada persona.
+        ['wa_campanas', 'pausada_at', 'ALTER TABLE wa_campanas ADD COLUMN pausada_at DATETIME NULL AFTER cancelada_at,
+              ADD COLUMN pausa_motivo VARCHAR(255) NULL AFTER pausada_at, ADD COLUMN cambios MEDIUMTEXT NULL AFTER pausa_motivo',
+            'pausar un envío masivo, cambiarle la plantilla y seguir'],
         ['wa_plantillas', 'motivo_rechazo', 'ALTER TABLE wa_plantillas ADD COLUMN motivo_rechazo VARCHAR(255) NULL', 'motivo de rechazo de las plantillas de WhatsApp'],
         ['wa_plantillas', 'extras', 'ALTER TABLE wa_plantillas ADD COLUMN extras TEXT NULL', 'encabezado, pie y botones de las plantillas de WhatsApp'],
 

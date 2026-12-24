@@ -20,7 +20,7 @@
 <!-- Embudo del mensaje: enviado → entregado → leído -->
 <div class="grid g4 wa-kpis">
   <div class="card kpi"><div class="lbl">Enviados</div><div class="kpi-num"><?= num($m['enviados']) ?></div>
-    <span class="muted small"><?= num($m['pendientes']) ?> en cola</span></div>
+    <span class="muted small"><?= num($m['pendientes']) ?> en cola<?= $m['en_pausa'] ? ' · ' . num($m['en_pausa']) . ' en pausa' : '' ?></span></div>
   <div class="card kpi violet"><div class="lbl">Entregados</div><div class="kpi-num"><?= num($m['entregados']) ?></div>
     <span class="muted small"><?= $m['tasa_entrega'] !== null ? porc($m['tasa_entrega']) . ' de los enviados' : '—' ?></span></div>
   <div class="card kpi green"><div class="lbl">Leídos</div><div class="kpi-num"><?= num($m['leidos']) ?></div>
@@ -60,7 +60,7 @@
     <?php foreach ($ocasiones as $o): $lect = $o['enviados'] ? $o['leidos'] * 100 / $o['enviados'] : null; ?>
     <tr>
       <td><b><?= e($o['nombre']) ?></b></td>
-      <td style="text-align:right"><?= num((int)$o['pendientes']) ?></td>
+      <td style="text-align:right"><?= num((int)$o['pendientes']) ?><?= $o['en_pausa'] && $o['pendientes'] ? '<br><span class="muted small">en pausa</span>' : '' ?></td>
       <td style="text-align:right"><?= num((int)$o['enviados']) ?></td>
       <td style="text-align:right"><?= num((int)$o['entregados']) ?></td>
       <td style="text-align:right"><b><?= num((int)$o['leidos']) ?></b></td>

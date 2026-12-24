@@ -192,7 +192,9 @@ function wa_progreso(PDO $db): array
                     COALESCE(SUM(enviado_at IS NOT NULL), 0) AS enviados_total
              FROM wa_contactos")->fetch(PDO::FETCH_ASSOC));
     }
-    $m = array_map('intval', $db->query("SELECT COALESCE(SUM(estado = 'pendiente'), 0) AS pendientes, COALESCE(SUM(enviado_at >= CURDATE()), 0) AS enviados_hoy,
+    $pausadas = wa_campanas_en_pausa($db);   // los envíos masivos en pausa van aparte: no están saliendo
+    $m = array_map('intval', $db->query("SELECT COALESCE(SUM(estado = 'pendiente' AND ocasion_id NOT IN ($pausadas)), 0) AS pendientes,
+                                                COALESCE(SUM(estado = 'pendiente' AND ocasion_id IN ($pausadas)), 0) AS en_pausa, COALESCE(SUM(enviado_at >= CURDATE()), 0) AS enviados_hoy,
                                                 COALESCE(SUM(estado = 'error' AND error_at >= CURDATE()), 0) AS errores_hoy
                                          FROM wa_mensajes")->fetch(PDO::FETCH_ASSOC));
     // Por qué se detuvo la última vuelta (tope, Meta frenó el número, token…)
@@ -247,6 +249,7 @@ function wa_progreso(PDO $db): array
         'ultima_vuelta' => $ultimaVuelta,
         'detenido'    => $detenido,
         'en_cola'     => $enCola,
+        'en_pausa'    => $m['en_pausa'],
         'contactos'   => $c,
         'red'         => $m,
         'enviados_hoy' => $c['enviados_hoy'] + $m['enviados_hoy'],
@@ -336,7 +339,8 @@ function wa_como_llego(PDO $db, string $tipo, int $id): ?array
                             WHERE m.id = :id");
         $st->execute(['id' => $id]);
         if (!($m = $st->fetch(PDO::FETCH_ASSOC))) return null;
-        $nombrePlantilla = (string)($m['plantilla'] ?: $m['plantilla_ocasion']);
+        // Lo que ya salió, con su plantilla; lo que está en cola, con la que tenga ahora la ocasión
+        $nombrePlantilla = (string)($m['estado'] === 'pendiente' ? ($m['plantilla_ocasion'] ?: $m['plantilla']) : ($m['plantilla'] ?: $m['plantilla_ocasion']));
         if ($nombrePlantilla === '') return null;
         if (!empty($m['contacto_id'])) $m['zona'] = wa_zona_de_contacto($m['c_zona'], $m['c_ubicacion']);
         $tpl = wa_plantilla_por_nombre($db, $nombrePlantilla);
@@ -648,7 +652,8 @@ function wa_valores(PDO $db, array $m, ?string $variables): array
                      : ($campo === 'fecha_tarea' ? (red_fecha($t['fecha']) ?: 'por definir') : ($t['lugar'] ?: 'por definir')));
                 break;
             case 'enlace_portal': $v = "$landing/mi/"; break;
-            case 'texto_campana': $v = $partes[0] === 'campana' ? wa_campana_texto($db, (int)($partes[1] ?? 0)) : ''; break;
+            // En un mensaje que ya salió, el texto que llevaba ese día (el envío pudo cambiar después)
+            case 'texto_campana': $v = $partes[0] === 'campana' ? wa_campana_texto($db, (int)($partes[1] ?? 0), $m['enviado_at'] ?? $m['error_at'] ?? null) : ''; break;
             case 'puesto_votacion':
                 // Meta no acepta variables vacías: si aún no se sabe el puesto, se indica dónde consultarlo
                 $v = !empty($m['puesto'])
@@ -723,6 +728,7 @@ function wa_procesar_cola(PDO $db, int $max = 50): array
 
         // Cada mensaje es de un registro de la red o (envíos masivos) de un contacto subido. Un envío a miles
         // de contactos tarda días: si en ese tiempo el contacto se registró y se dio de baja, tampoco le llega.
+        // Los envíos masivos en pausa se quedan en la cola.
         $conContactos = wa_campana_contactos_listo($db);
         $lote = $db->query(
             "SELECT m.id, m.clave, m.intentos, " . ($conContactos
@@ -731,7 +737,7 @@ function wa_procesar_cola(PDO $db, int $max = 50): array
                 : "NULL AS contacto_id, s.nombre, s.telefono, s.wa_baja_at,") . "
                     s.token_panel, s.codigo_promotor,
                     pr.nombre AS profesion, z.nombre AS zona, u.nombre AS lider, pv.nombre AS puesto, s.mesa,
-                    pl.nombre AS plantilla, pl.idioma, pl.variables, pl.extras AS pl_extras
+                    o.plantilla_id, pl.nombre AS plantilla, pl.idioma, pl.variables, pl.extras AS pl_extras
              FROM wa_mensajes m " . ($conContactos
                 ? "LEFT JOIN simpatizantes s ON s.id = m.simpatizante_id
                    LEFT JOIN wa_contactos c  ON c.id = m.contacto_id
@@ -743,7 +749,7 @@ function wa_procesar_cola(PDO $db, int $max = 50): array
              LEFT JOIN zonas z        ON z.id = s.zona_id
              LEFT JOIN usuarios u     ON u.id = s.lider_id
              LEFT JOIN puestos_votacion pv ON pv.id = s.puesto_id
-             WHERE m.estado = 'pendiente'
+             WHERE m.estado = 'pendiente' AND m.ocasion_id NOT IN (" . wa_campanas_en_pausa($db) . ")
              ORDER BY (o.clave LIKE '" . WA_CAMPANA_PREFIJO . "%'), m.id LIMIT " . min($max, $cupo)
         )->fetchAll(PDO::FETCH_ASSOC);
 
@@ -755,6 +761,11 @@ function wa_procesar_cola(PDO $db, int $max = 50): array
                                 WHERE id = :id");
 
         foreach ($lote as $m) {
+            // La vuelta puede durar minutos: si entre tanto pausaron o cancelaron el envío masivo, o le cambiaron la plantilla, no sale así
+            $campana = conv_campana_de_clave($m['clave']);
+            if ($campana && !wa_campana_sigue($db, $campana, $m)) continue;
+            // Un envío masivo sin plantilla (la eliminaron) espera en pausa a que le elijan otra: no se omite a los que faltan
+            if ($campana && !$m['plantilla'] && wa_campana_pausar($db, $campana, 'Su plantilla se eliminó: elige otra para seguir.')) continue;
             if (!$m['telefono'] || $m['wa_baja_at'] || !$m['plantilla']) {
                 $omitir->execute(['d' => !$m['telefono'] ? 'Ya no está en la base o no tiene celular' : ($m['wa_baja_at'] ? 'Se dio de baja' : 'La ocasión ya no tiene plantilla'), 'id' => $m['id']]);
                 $r['omitidos']++;
@@ -768,6 +779,9 @@ function wa_procesar_cola(PDO $db, int $max = 50): array
                 continue;
             }
             if ($res['credenciales']) { $r['detenido'] = 'Meta rechazó el token (' . $res['detalle'] . '). Revisa WA_TOKEN.'; break; }
+            // El problema es de la plantilla, no de esta persona: les fallaría a todos. El envío masivo queda en pausa con todos los que faltan
+            if ($campana && isset(WA_ERRORES_PLANTILLA[$res['codigo']])
+                && wa_campana_pausar($db, $campana, '«' . $m['plantilla'] . '» no se puede enviar: ' . WA_ERRORES_PLANTILLA[$res['codigo']] . '.')) continue;
             $definitivo = !$res['reintentar'] || (int)$m['intentos'] + 1 >= 3;
             $estado = $definitivo ? 'error' : 'pendiente';
             $error->execute(['e' => $estado, 'e2' => $estado, 'c' => $res['codigo'], 'd' => $res['detalle'],

@@ -469,6 +469,18 @@ a.org-kpi:hover{transform:translateY(-2px);box-shadow:0 10px 26px rgba(26,15,56,
 .wa-botones{display:flex;flex-direction:column;margin:8px -11px -8px;border-top:1px solid #E9EDEF}
 .wa-botones span{text-align:center;color:#027EB5;font-weight:600;padding:8px;border-top:1px solid #E9EDEF}
 .wa-botones span:first-child{border-top:0}
+.wa-media{display:block;width:100%;max-height:240px;object-fit:cover;border-radius:6px;margin:-2px 0 6px;background:#E3DED6}
+.nota-base{margin-top:8px;line-height:1.55;background:#FFF8E6;border:1px solid #F3DFA8;border-radius:10px;padding:8px 11px}
+.pl-ocultas{margin-top:8px;line-height:1.55}
+.pl-ocultas summary{cursor:pointer;color:var(--violeta);font-weight:600}
+.pl-ocultas ul{margin:8px 0 4px 18px;padding:0}
+.pl-ocultas li{margin-bottom:4px}
+/* Envío masivo en curso: pausar, cambiar la plantilla, reanudar y cancelar */
+.envios td:first-child{min-width:235px}
+.envio-acciones{display:flex;flex-wrap:wrap;gap:6px;margin-top:9px}
+.envio-acciones form{margin:0}
+.envio-pausado{margin-top:7px;padding:6px 9px;border-radius:9px;background:#FFF8E6;border:1px solid #F3DFA8;line-height:1.5}
+.progreso.en-pausa i{background:#E0A92E}
 .mini-botones{display:flex;flex-wrap:wrap;gap:4px;margin-top:6px}
 .mini-botones span{border:1px solid var(--line);border-radius:99px;padding:2px 9px;font-size:12px;color:#027EB5}
 .boton-fila{display:grid;grid-template-columns:150px 1fr 1fr;gap:8px;margin-top:6px}

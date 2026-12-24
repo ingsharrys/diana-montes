@@ -9,17 +9,6 @@ $v = $previo ?? [];
 $f = wa_campana_filtros($v['filtros'] ?? []);
 if (!$contactosListos) $f['base'] = 'red';
 $marcado = fn(array $lista, $id) => in_array((int)$id, $lista, true) ? 'checked' : '';
-// Datos de cada plantilla para la vista previa (y si sirve para los contactos subidos)
-$infoPlantillas = [];
-foreach ($plantillas as $p) {
-    $infoPlantillas[(int)$p['id']] = [
-        'cuerpo' => (string)$p['cuerpo'],
-        'campos' => array_values(array_filter(explode(',', (string)$p['variables']))),
-        'extras' => json_decode((string)($p['extras'] ?? ''), true) ?: null,
-        'categoria' => $p['categoria'],
-        'contactos' => wa_campana_motivo_no_contactos($p),
-    ];
-}
 $nContactos = (int)$baseContactos['total'];
 ?>
 
@@ -187,22 +176,11 @@ $nContactos = (int)$baseContactos['total'];
       <div class="form-grid">
         <label class="field full"><span>Nombre del envío (solo para ti) *</span>
           <input name="nombre" maxlength="120" required value="<?= e($v['nombre'] ?? '') ?>" placeholder="Ej: Invitación jornada de limpieza quebrada Garzón"></label>
-        <label class="field full"><span>Plantilla aprobada *</span>
-          <select name="plantilla_id" id="plantillaSel" required>
-            <option value="">Elige la plantilla…</option>
-            <?php foreach ($plantillas as $p): ?>
-              <option value="<?= (int)$p['id'] ?>" <?= (int)($v['plantilla_id'] ?? 0) === (int)$p['id'] ? 'selected' : '' ?>><?= e($p['nombre']) ?> · <?= e(WA_CATEGORIAS[$p['categoria']] ?? (string)$p['categoria']) ?></option>
-            <?php endforeach; ?>
-          </select></label>
       </div>
-      <p class="small nota-base" id="notaPlantilla" hidden></p>
-      <label class="field" id="campoTexto" style="margin-top:10px;display:none"><span>Tu mensaje (va dentro de la plantilla, máximo 700 caracteres, en un solo párrafo)</span>
-        <textarea name="texto" id="textoCampana" rows="4" maxlength="700" style="width:100%;border:1.5px solid var(--line);border-radius:10px;padding:10px;font:inherit"
-          placeholder="Ej: este sábado a las 8 a. m. hacemos una jornada de limpieza en la quebrada Garzón. ¡Te esperamos con tu familia!"><?= e($v['texto'] ?? '') ?></textarea>
-        <small class="muted"><b id="textoCuenta">0</b>/700 · WhatsApp no permite saltos de línea dentro del texto variable.</small></label>
-      <span class="field-titulo" style="margin-top:12px;display:block">Así se verá (con el nombre de cada persona)</span>
-      <div class="wa-chat"><div class="wa-burbuja" id="vistaPrevia"><span class="muted">Elige una plantilla para ver el mensaje.</span></div></div>
-      <p class="muted small" style="margin-top:6px">Lo resaltado se cambia por el dato de cada persona. Si a alguien le falta, esa parte llega en blanco.</p>
+      <div style="margin-top:13px">
+        <?php $plantillaElegida = (int)($v['plantilla_id'] ?? 0); $textoCampana = (string)($v['texto'] ?? ''); $baseEnvio = $f['base'];
+              require __DIR__ . '/_mensaje_campana.php'; ?>
+      </div>
     </section>
 
     <section class="card" style="margin-top:16px">
@@ -212,7 +190,7 @@ $nContactos = (int)$baseContactos['total'];
         <label><input type="radio" name="cuando" value="programar" <?= ($v['cuando'] ?? '') === 'programar' ? 'checked' : '' ?>> Programar</label>
       </div>
       <label class="field" id="campoFecha" style="margin-top:10px;max-width:280px;<?= ($v['cuando'] ?? '') === 'programar' ? '' : 'display:none' ?>"><span>Fecha y hora</span>
-        <input type="datetime-local" name="programada_para" value="<?= e($v['programada_para'] ?? '') ?>" min="<?= date('Y-m-d\TH:i') ?>"></label>
+        <input type="datetime-local" name="programada_para" value="<?= e($v['programada_para'] ?? '') ?>" min="<?= e(str_replace(' ', 'T', substr(wa_campana_ahora(), 0, 16))) ?>"></label>
       <p class="muted small nota"><?= e(wa_ritmo_texto(\Core\Database::conexion())) ?>. Los saludos y avisos del día salen primero.</p>
     </section>
   </div>
@@ -235,12 +213,7 @@ $nContactos = (int)$baseContactos['total'];
 <script>
 (function () {
   const form = document.getElementById('formCampana');
-  const info = <?= json_encode($infoPlantillas, JSON_UNESCAPED_UNICODE | JSON_HEX_TAG) ?>;
-  // Lo resaltado es el dato de cada persona: se muestra qué dato va, nunca un nombre de ejemplo
-  const datos = <?= json_encode(array_map(fn($t) => '‹' . preg_replace('/\s*\(.*$/u', '', $t) . '›', WA_VARIABLES), JSON_UNESCAPED_UNICODE | JSON_HEX_TAG) ?>;
   const porDia = <?= max(1, (int)$porDia) ?>;
-  const sel = document.getElementById('plantillaSel'), texto = document.getElementById('textoCampana');
-  const campoTexto = document.getElementById('campoTexto'), vista = document.getElementById('vistaPrevia');
   const esc = s => String(s).replace(/[&<>"]/g, c => ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;'}[c]));
   const fmt = n => Number(n).toLocaleString('es-CO');
   const base = () => (form.querySelector('input[name=base]:checked') || {}).value || 'red';
@@ -251,52 +224,15 @@ $nContactos = (int)$baseContactos['total'];
     contactos: 'Sin filtros le llega a todos los contactos que subiste en «Contactos por invitar» y que pueden recibirlo. Cada filtro que marques reduce el grupo.',
     ambos: 'Le llega a los registros que aceptaron recibir mensajes y a los contactos subidos. Quien está en las dos bases recibe un solo mensaje. Con las dos bases se filtra solo por barrio o zona.'
   };
-  const opciones = [...sel.options].filter(o => o.value);
-  opciones.forEach(o => { o.dataset.texto = o.textContent; });
   function segunBase(cambio) {
     const b = base();
     document.getElementById('introBase').textContent = intros[b];
     document.getElementById('notaContactos').hidden = b === 'red';
     document.getElementById('filtrosRed').hidden = b !== 'red';
     document.getElementById('filtrosContactos').hidden = b !== 'contactos';
-    // A los contactos solo les sirven plantillas con su nombre, su barrio o tu mensaje
-    let quitada = '';
-    opciones.forEach(o => {
-      const no = b !== 'red' && !!(info[o.value] && info[o.value].contactos);
-      o.disabled = no;
-      o.textContent = o.dataset.texto + (no ? ' — no sirve para contactos' : '');
-      if (no && o.selected) quitada = o.dataset.texto;
-    });
-    if (quitada) sel.value = '';
-    const nota = document.getElementById('notaPlantilla');
-    const hayNo = opciones.some(o => o.disabled);
-    nota.hidden = !hayNo;
-    nota.innerHTML = hayNo ? (quitada && cambio ? 'Quitamos <b>' + esc(quitada.split(' · ')[0]) + '</b>. ' : '')
-      + 'Las plantillas en gris usan datos que los contactos subidos no tienen (enlace del panel, líder, puesto…). Con los contactos sirven las que solo usan el nombre, el barrio o tu mensaje.' : '';
-    if (!opciones.some(o => !o.disabled)) nota.innerHTML += ' <b>Ninguna de tus plantillas sirve:</b> crea una en la pestaña Plantillas, por ejemplo <code>mensaje_campana</code>.';
-    previa();
+    window.mensajeCampana(b, cambio);   // qué plantillas sirven para esa base
   }
 
-  // Vista previa del mensaje
-  function previa() {
-    const p = info[sel.value];
-    campoTexto.style.display = p && p.campos.includes('texto_campana') ? '' : 'none';
-    document.getElementById('textoCuenta').textContent = texto.value.length;
-    if (!p) { vista.innerHTML = '<span class="muted">Elige una plantilla para ver el mensaje.</span>'; return; }
-    let cuerpo = esc(p.cuerpo).replace(/\{\{\s*(\d+)\s*\}\}/g, (m, n) => {
-      const campo = p.campos[n - 1];
-      const val = campo === 'texto_campana' ? (texto.value.trim() || '[tu mensaje]') : (datos[campo] || '…');
-      return '<mark>' + esc(val) + '</mark>';
-    });
-    const x = p.extras || {};
-    const medio = x.formato === 'IMAGE' && x.media ? `<img class="wa-media" src="${esc(x.media)}" alt="">`
-      : x.formato === 'VIDEO' && x.media ? `<video class="wa-media" src="${esc(x.media)}" controls muted playsinline></video>` : '';
-    vista.innerHTML = medio + (x.encabezado ? '<b class="wa-cab">' + esc(x.encabezado) + '</b>' : '')
-      + '<div class="wa-cuerpo">' + cuerpo + '</div>'
-      + (x.pie ? '<div class="wa-pie">' + esc(x.pie) + '</div>' : '')
-      + (x.botones && x.botones.length ? '<div class="wa-botones">' + x.botones.map(b => '<span>' + (b.tipo === 'URL' ? '↗ ' : b.tipo === 'PHONE_NUMBER' ? '☎ ' : '↩ ') + esc(b.texto) + '</span>').join('') + '</div>' : '');
-  }
-  sel.addEventListener('change', previa); texto.addEventListener('input', previa);
   form.querySelectorAll('input[name=base]').forEach(r => r.addEventListener('change', () => segunBase(true)));
   segunBase(false);
 
@@ -380,7 +316,6 @@ $nContactos = (int)$baseContactos['total'];
 })();
 </script>
 <style>
-.wa-media{display:block;width:100%;max-height:240px;object-fit:cover;border-radius:6px;margin:-2px 0 6px;background:#E3DED6}
 /* Base del envío: tres tarjetas para elegir */
 .base-envio{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin-top:10px}
 .base-envio label{position:relative;display:flex;flex-direction:column;gap:2px;border:1.5px solid var(--line);border-radius:14px;padding:12px 14px 11px;background:#fff;cursor:pointer;transition:border-color .15s,background-color .15s,box-shadow .15s}
@@ -394,7 +329,6 @@ $nContactos = (int)$baseContactos['total'];
 .base-envio label:has(input:focus-visible){outline:2px solid var(--violeta);outline-offset:2px}
 .base-envio label.be-off{cursor:not-allowed;opacity:.55}
 .base-envio label.be-off:hover{border-color:var(--line)}
-.nota-base{margin-top:8px;line-height:1.55;background:#FFF8E6;border:1px solid #F3DFA8;border-radius:10px;padding:8px 11px}
 .desglose{display:block;font-weight:600;color:var(--violeta);margin-bottom:2px}
 .desglose:empty{display:none}
 @media (max-width:560px){.base-envio{grid-template-columns:1fr}.base-envio label{flex-direction:row;flex-wrap:wrap;align-items:center;column-gap:8px}.base-envio .be-ico{margin:0}.base-envio small{flex-basis:100%;padding-left:26px}}

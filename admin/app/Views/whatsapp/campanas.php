@@ -6,10 +6,24 @@
 <?php return; endif; ?>
 
 <?php
-$estadoTag = function (array $c): string {
-    if ($c['estado'] === 'cancelada')  return '<span class="tag tag-grey small">Cancelado</span>';
-    if ($c['estado'] === 'programada') return '<span class="tag tag-blue small">Programado</span><br><span class="muted small">' . e(date('d/m/Y g:i a', strtotime((string)$c['programada_para']))) . '</span>';
-    return (int)$c['pendientes'] > 0 ? '<span class="tag tag-gold small">Enviando</span>' : '<span class="tag tag-green small">Terminado</span>';
+// Un envío se puede pausar, cambiar y cancelar mientras esté programado o le falte gente
+$activo  = fn(array $c): bool => $c['estado'] === 'programada' || ($c['estado'] === 'enviando' && (int)$c['pendientes'] > 0);
+$pausado = fn(array $c): bool => $activo($c) && !empty($c['pausada_at']);
+$estadoTag = function (array $c) use ($activo, $pausado): string {
+    if ($c['estado'] === 'cancelada') return '<span class="tag tag-grey small">Cancelado</span>';
+    if (!$activo($c))                 return '<span class="tag tag-green small">Terminado</span>';
+    $tag = $pausado($c) ? '<span class="tag tag-gold small">⏸ En pausa</span>'
+                        : '<span class="tag tag-blue small">' . ($c['estado'] === 'programada' ? 'Programado' : 'Enviando') . '</span>';
+    return $tag . ($c['estado'] === 'programada' && $c['programada_para'] ? '<br><span class="muted small">' . e(date('d/m/Y g:i a', strtotime((string)$c['programada_para']))) . '</span>' : '');
+};
+// Antes de reanudar se repasa a cuántos les llega y con qué plantilla
+$confirmaReanudar = function (array $c): string {
+    $n = $c['estado'] === 'programada' ? (int)$c['audiencia'] : (int)$c['pendientes'];
+    $quienes = $n === 1 ? '1 persona' : num($n) . ' personas';
+    if ($c['estado'] !== 'programada') return '¿Reanudar el envío? Les llegará «' . $c['plantilla'] . '» a ' . $quienes . ' que ' . ($n === 1 ? 'falta' : 'faltan') . '.';
+    return '¿Reanudar el envío? ' . ((string)$c['programada_para'] > wa_campana_ahora()
+        ? 'Saldrá a su hora con «' . $c['plantilla'] . '» para ' . $quienes . '.'
+        : 'Su hora ya pasó: empezará a salir en los próximos minutos con «' . $c['plantilla'] . '» para ' . $quienes . '.');
 };
 $pct = fn($a, $b) => $b ? round($a * 100 / $b) : 0;
 $diasCola = $cupo['tope'] ? (int)ceil($cupo['pendientes'] / $cupo['tope']) : 0;
@@ -21,7 +35,7 @@ $diasCola = $cupo['tope'] ? (int)ceil($cupo['pendientes'] / $cupo['tope']) : 0;
   <section class="card kpi green"><span class="lbl">Enviados hoy</span><div class="kpi-num"><?= num($cupo['enviados_hoy']) ?></div>
     <span class="muted small">Quedan <?= num($cupo['disponible']) ?> por hoy</span></section>
   <section class="card kpi gold"><span class="lbl">En cola</span><div class="kpi-num"><?= num($cupo['pendientes']) ?></div>
-    <span class="muted small"><?= $cupo['pendientes'] ? ($diasCola > 1 ? "Unos $diasCola días al ritmo actual" : 'Salen hoy') : 'Nada pendiente' ?></span></section>
+    <span class="muted small"><?= $cupo['pendientes'] ? ($diasCola > 1 ? "Unos $diasCola días al ritmo actual" : 'Salen hoy') : 'Nada por salir' ?><?= $cupo['en_pausa'] ? ' · ' . num($cupo['en_pausa']) . ' en pausa' : '' ?></span></section>
   <section class="card" style="display:flex;flex-direction:column;justify-content:center;gap:8px">
     <?php if ($esDireccion): ?>
       <a class="btn btn-primary" href="<?= url('whatsapp/nuevacampana') ?>">📣 Nuevo envío masivo</a>
@@ -41,20 +55,49 @@ $diasCola = $cupo['tope'] ? (int)ceil($cupo['pendientes'] / $cupo['tope']) : 0;
   <?php if (!$campanas): ?>
     <p class="muted vacio">Aún no hay envíos masivos. <?= $esDireccion ? 'Crea el primero con el botón de arriba.' : '' ?></p>
   <?php else: ?>
+  <?php if ($esDireccion && $pausaLista): ?>
+  <p class="muted small nota" style="margin:4px 0 10px">Mientras un envío está saliendo o programado, debajo de su nombre aparecen los botones para <b>pausarlo</b>, <b>cambiarle la plantilla</b> y <b>reanudarlo</b>.
+    Quien ya lo recibió no lo recibe otra vez.</p>
+  <?php elseif ($esDireccion): ?>
+  <p class="nota-base small" style="margin:4px 0 10px">⏸ Ya puedes pausar un envío, cambiarle la plantilla y seguir con los que faltan. Para activarlo, pulsa <b>«Actualizar plataforma»</b> en la
+    <a href="<?= url('dashboard') ?>">Vista rápida</a>.</p>
+  <?php endif; ?>
   <div class="tbl-wrap">
-  <table class="cola">
+  <table class="cola envios">
     <tr><th>Envío</th><th>Estado</th><th style="text-align:right">Personas</th><th style="min-width:150px">Avance</th>
-        <th style="text-align:right">Entregados</th><th style="text-align:right">Leídos</th><th style="text-align:right">Errores</th><th style="text-align:right">Respuestas</th><?php if ($esDireccion): ?><th></th><?php endif; ?></tr>
+        <th style="text-align:right">Entregados</th><th style="text-align:right">Leídos</th><th style="text-align:right">Errores</th><th style="text-align:right">Respuestas</th></tr>
     <?php foreach ($campanas as $c):
       $total = (int)$c['total']; $env = (int)$c['enviados']; $cuenta = $total ?: (int)$c['audiencia']; ?>
     <tr>
       <td><b><?= e($c['nombre']) ?></b><br><span class="small"><?= e((string)$c['resumen']) ?></span>
-        <br><span class="muted small">Plantilla <?= e((string)$c['plantilla']) ?> · <?= e(date('d/m/Y', strtotime($c['created_at']))) ?><?= $c['autor'] ? ' · ' . e($c['autor']) : '' ?></span>
-        <?php if ($c['texto']): ?><details class="small"><summary>Ver el mensaje</summary><p style="white-space:pre-line;margin:6px 0"><?= e($c['texto']) ?></p></details><?php endif; ?></td>
+        <br><span class="muted small">Plantilla <?= e((string)($c['plantilla'] ?? '(eliminada)')) ?> · <?= e(date('d/m/Y', strtotime($c['created_at']))) ?><?= $c['autor'] ? ' · ' . e($c['autor']) : '' ?></span>
+        <?php foreach (wa_campana_etapas($c['cambios'] ?? null) as $x): if (!$x['enviados']) continue; ?>
+          <br><span class="muted small">Antes <?= (int)$x['enviados'] === 1 ? 'salió 1' : 'salieron ' . num((int)$x['enviados']) ?> con <?= e($x['plantilla']) ?></span>
+        <?php endforeach; ?>
+        <?php if ($c['texto']): ?><details class="small"><summary>Ver el mensaje</summary><p style="white-space:pre-line;margin:6px 0"><?= e($c['texto']) ?></p></details><?php endif; ?>
+        <?php if ($pausado($c) && $c['pausa_motivo']): ?><div class="envio-pausado small">⚠ Se pausó solo: <?= e($c['pausa_motivo']) ?></div><?php endif; ?>
+        <?php if ($esDireccion && $activo($c)): ?>
+        <div class="envio-acciones">
+          <?php if ($pausaLista):
+            // Si se pausó solo por su plantilla, lo primero es cambiarla (y sin plantilla no se puede reanudar)
+            $porPlantilla = $pausado($c) && (!$c['plantilla'] || $c['pausa_motivo']); ?>
+            <?php if (!$pausado($c)): ?>
+            <form method="post" action="<?= url('whatsapp/pausarcampana/' . (int)$c['id']) ?>">
+              <?= \Core\Csrf::campo() ?><button class="btn btn-gold btn-mini" type="submit">⏸ Pausar</button></form>
+            <?php elseif ($c['plantilla']): ?>
+            <form method="post" action="<?= url('whatsapp/reanudarcampana/' . (int)$c['id']) ?>" onsubmit="return confirm(<?= e(json_encode($confirmaReanudar($c), JSON_UNESCAPED_UNICODE)) ?>)">
+              <?= \Core\Csrf::campo() ?><button class="btn <?= $porPlantilla ? 'btn-ghost' : 'btn-primary' ?> btn-mini" type="submit">▶ Reanudar</button></form>
+            <?php endif; ?>
+            <a class="btn <?= $porPlantilla ? 'btn-primary' : 'btn-ghost' ?> btn-mini" href="<?= url('whatsapp/plantillacampana/' . (int)$c['id']) ?>">🔁 Cambiar plantilla</a>
+          <?php endif; ?>
+          <form method="post" action="<?= url('whatsapp/cancelarcampana/' . (int)$c['id']) ?>" onsubmit="return confirm('¿Cancelar este envío para siempre? A los que faltan ya no les llegará.<?= !$pausaLista ? '' : ($pausado($c) ? ' Si vas a seguir después, déjalo en pausa.' : ' Si solo quieres detenerlo un rato, usa Pausar.') ?>')">
+            <?= \Core\Csrf::campo() ?><button class="btn btn-ghost btn-mini txt-peligro" type="submit">Cancelar</button></form>
+        </div>
+        <?php endif; ?></td>
       <td><?= $estadoTag($c) ?></td>
       <td style="text-align:right"><b><?= num($cuenta) ?></b></td>
-      <td><?php if ($total): ?><div class="progreso mini"><i style="width:<?= $pct($env, $total) ?>%"></i></div>
-          <span class="muted small"><?= num($env) ?> enviados<?= (int)$c['pendientes'] ? ' · ' . num((int)$c['pendientes']) . ' en cola' : '' ?><?= (int)$c['omitidos'] ? ' · ' . num((int)$c['omitidos']) . ' omitidos' : '' ?></span>
+      <td><?php if ($total): ?><div class="progreso mini<?= $pausado($c) ? ' en-pausa' : '' ?>"><i style="width:<?= $pct($env, $total) ?>%"></i></div>
+          <span class="muted small"><?= num($env) ?> enviados<?= (int)$c['pendientes'] ? ' · ' . num((int)$c['pendientes']) . ($pausado($c) ? ' en pausa' : ' en cola') : '' ?><?= (int)$c['omitidos'] ? ' · ' . num((int)$c['omitidos']) . ' omitidos' : '' ?></span>
           <?php else: ?><span class="muted small">—</span><?php endif; ?></td>
       <td style="text-align:right"><?= $env ? num((int)$c['entregados']) . '<br><span class="muted small">' . $pct((int)$c['entregados'], $env) . ' %</span>' : '—' ?></td>
       <td style="text-align:right"><?= $env ? num((int)$c['leidos']) . '<br><span class="muted small">' . $pct((int)$c['leidos'], $env) . ' %</span>' : '—' ?></td>
@@ -63,11 +106,6 @@ $diasCola = $cupo['tope'] ? (int)ceil($cupo['pendientes'] / $cupo['tope']) : 0;
         <?php if ($cv = $conversemos[$c['id']] ?? null): ?>
           <br><span class="small" title="Sí / No / completaron el chat de datos">👍 <?= num((int)$cv['si']) ?> · 👎 <?= num((int)$cv['no']) ?><br>📝 <?= num((int)$cv['datos']) ?> con datos</span>
         <?php endif; ?></td>
-      <?php if ($esDireccion): ?><td>
-        <?php if ($c['estado'] === 'programada' || ($c['estado'] === 'enviando' && (int)$c['pendientes'] > 0)): ?>
-        <form method="post" action="<?= url('whatsapp/cancelarcampana/' . (int)$c['id']) ?>" onsubmit="return confirm('¿Cancelar este envío? Lo que aún no ha salido ya no se enviará.')">
-          <?= \Core\Csrf::campo() ?><button class="btn btn-ghost btn-mini txt-peligro" type="submit">Cancelar</button></form>
-        <?php endif; ?></td><?php endif; ?>
     </tr>
     <?php endforeach; ?>
   </table>

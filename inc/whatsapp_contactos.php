@@ -305,12 +305,7 @@ function wa_contactos_plantillas_ocultas(PDO $db): array
     $r = [];
     $filas = $db->query("SELECT * FROM wa_plantillas WHERE estado_meta IN ('APPROVED', 'PENDING', 'IN_APPEAL', 'PAUSED') ORDER BY nombre")->fetchAll(PDO::FETCH_ASSOC);
     foreach ($filas as $p) {
-        $motivo = match (true) {
-            $p['estado_meta'] === 'PAUSED'   => 'Meta la pausó (por bloqueos o reportes)',
-            $p['estado_meta'] !== 'APPROVED' => 'Meta aún la está revisando: en un rato pulsa «Traer plantillas de Meta» en la pestaña Plantillas',
-            !$p['compatible']                => 'tiene algo que la plataforma no puede enviar (documento, ubicación, botones con datos o variables con nombre)',
-            default                          => wa_contactos_motivo_no_sirve($p),
-        };
+        $motivo = wa_plantilla_motivo_no_lista($p) ?? wa_contactos_motivo_no_sirve($p);
         if ($motivo !== null) $r[$motivo][] = $p['nombre'];
     }
     return $r;

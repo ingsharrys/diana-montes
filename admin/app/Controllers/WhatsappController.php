@@ -671,7 +671,8 @@ class WhatsappController extends Controller
         $datos = $this->comun('campanas', 'WhatsApp · Mensajes masivos');
         $datos['campanasListas'] = $datos['disponible'] && $wa->campanasDisponible();
         if ($datos['campanasListas']) {
-            $datos += ['campanas' => $wa->campanas(), 'respuestas' => $wa->respuestasPorCampana(), 'cupo' => $wa->cupoHoy(),
+            $datos += ['pausaLista' => wa_campana_pausa_lista(Database::conexion()),
+                       'campanas' => $wa->campanas(), 'respuestas' => $wa->respuestasPorCampana(), 'cupo' => $wa->cupoHoy(),
                        'conversemos' => $wa->conversemosPorCampana(), 'conversaciones' => $wa->conversemosRecientes()];
         }
         $this->vista('whatsapp/campanas', $datos);
@@ -689,6 +690,7 @@ class WhatsappController extends Controller
             $cat = new \Models\Catalogo();
             $datos += [
                 'plantillas'  => wa_plantillas_para_envio($db),
+                'ocultas'     => wa_campana_plantillas_ocultas($db),
                 // Bases: registros de la red y contactos subidos (con sus listas)
                 'contactosListos' => wa_campana_contactos_listo($db),
                 'baseContactos'   => wa_campana_bases_contactos($db),
@@ -729,32 +731,24 @@ class WhatsappController extends Controller
 
         $f = wa_campana_filtros($_POST);
         $nombre = trim(preg_replace('/\s+/', ' ', (string)($_POST['nombre'] ?? '')));
-        $plantillaId = (int)($_POST['plantilla_id'] ?? 0);
-        $texto = trim(preg_replace('/\s+/', ' ', (string)($_POST['texto'] ?? '')));
         $cuando = (string)($_POST['cuando'] ?? 'ahora');
         $fecha = (string)($_POST['programada_para'] ?? '');
-        $volver = function (string $error) use ($f, $nombre, $plantillaId, $texto, $cuando, $fecha) {
+        $volver = function (string $error) use ($f, $nombre, $cuando, $fecha) {
             Session::flash('error', $error);
-            Session::set('wa_campana_borrador', ['filtros' => $f, 'nombre' => $nombre, 'plantilla_id' => $plantillaId, 'texto' => $texto, 'cuando' => $cuando, 'programada_para' => $fecha]);
+            Session::set('wa_campana_borrador', ['filtros' => $f, 'nombre' => $nombre, 'cuando' => $cuando, 'programada_para' => $fecha,
+                'plantilla_id' => (int)($_POST['plantilla_id'] ?? 0), 'texto' => (string)($_POST['texto'] ?? '')]);
             $this->redirigir('whatsapp/nuevacampana');
         };
 
-        $plantilla = null;
-        foreach (wa_plantillas_para_envio($db) as $p) if ((int)$p['id'] === $plantillaId) $plantilla = $p;
         if (mb_strlen($nombre) < 3) $volver('Ponle un nombre al envío (ej. "Invitación cierre de campaña").');
-        if (!$plantilla) $volver('Elige una plantilla aprobada por Meta.');
-        if ($f['base'] !== 'red') {
-            if (!wa_campana_contactos_listo($db)) $volver('Para enviar a los contactos subidos, primero pulsa «Actualizar plataforma» en la Vista rápida.');
-            if ($motivo = wa_campana_motivo_no_contactos($plantilla)) $volver('La plantilla «' . $plantilla['nombre'] . '» ' . $motivo . '. Elige una que solo use el nombre, el barrio o tu mensaje.');
-        }
-        $usaTexto = in_array('texto_campana', explode(',', (string)$plantilla['variables']), true);
-        if ($usaTexto && mb_strlen($texto) < 5) $volver('Escribe el mensaje que va dentro de la plantilla.');
-        if ($usaTexto && mb_strlen($texto) > 700) $volver('El mensaje no puede pasar de 700 caracteres.');
+        if ($f['base'] !== 'red' && !wa_campana_contactos_listo($db)) $volver('Para enviar a los contactos subidos, primero pulsa «Actualizar plataforma» en la Vista rápida.');
+        [$plantilla, $texto, $error] = $this->mensajeCampana($db, $f['base']);
+        if ($error) $volver($error);
         $programada = null;
         if ($cuando === 'programar') {
             $ts = strtotime($fecha);
-            if (!$ts || $ts < time() + 60) $volver('Elige una fecha y hora futuras para programar el envío.');
-            $programada = date('Y-m-d H:i:00', $ts);
+            $programada = $ts ? date('Y-m-d H:i:00', $ts) : '';
+            if ($programada <= wa_campana_ahora()) $volver('Elige una fecha y hora futuras para programar el envío.');
         }
         $conteo = wa_campana_contar($db, $f);
         if ($conteo['recibiran'] === 0) $volver('Con esos filtros no hay nadie que pueda recibir el mensaje.');
@@ -763,7 +757,7 @@ class WhatsappController extends Controller
         }
 
         $id = $wa->crearCampana([
-            'nombre' => mb_substr($nombre, 0, 120), 'plantilla_id' => $plantillaId, 'texto' => $usaTexto ? $texto : null,
+            'nombre' => mb_substr($nombre, 0, 120), 'plantilla_id' => (int)$plantilla['id'], 'texto' => $texto,
             'filtros' => $f, 'resumen' => wa_campana_resumen($db, $f), 'audiencia' => $conteo['recibiran'],
             'programada_para' => $programada, 'creado_por' => Auth::id(),
         ]);
@@ -771,9 +765,128 @@ class WhatsappController extends Controller
         Auditoria::registrar('wa_campana_creada', "#$id $nombre · " . ($programada ? "programada $programada" : "$encolados en cola") . ' · ' . wa_campana_resumen($db, $f));
         $dias = (int)ceil(max(1, $conteo['recibiran']) / wa_envios_por_dia($db));
         Session::flash('ok', $programada
-            ? 'Envío programado para el ' . date('d/m/Y \a \l\a\s g:i a', strtotime($programada)) . ' (' . number_format($conteo['recibiran'], 0, ',', '.') . ' personas).'
+            ? 'Envío programado para el ' . date('d/m/Y \a \l\a\s g:i a', strtotime($programada)) . ' (' . $this->personas($conteo['recibiran']) . ').'
             : number_format($encolados, 0, ',', '.') . ' mensajes en cola. Salen en los próximos minutos'
               . ($dias > 1 ? " y, al ritmo de envío, tardan unos $dias días en salir todos" : '') . '.');
+        $this->redirigir('whatsapp/campanas');
+    }
+
+    /**
+     * La plantilla elegida para un envío masivo y el texto que lleva, ya revisados (envío nuevo y cambio de plantilla).
+     * Devuelve [plantilla, texto (null si la plantilla no lo usa), error (null si está bien)].
+     */
+    private function mensajeCampana(\PDO $db, string $base): array
+    {
+        $plantilla = null;
+        foreach (wa_plantillas_para_envio($db) as $p) if ((int)$p['id'] === (int)($_POST['plantilla_id'] ?? 0)) $plantilla = $p;
+        if (!$plantilla) return [null, null, 'Elige una plantilla aprobada por Meta.'];
+        if ($base !== 'red' && ($motivo = wa_campana_motivo_no_contactos($plantilla))) {
+            return [null, null, 'La plantilla «' . $plantilla['nombre'] . '» ' . $motivo . '. Elige una que solo use el nombre, el barrio o tu mensaje.'];
+        }
+        if (!in_array('texto_campana', explode(',', (string)$plantilla['variables']), true)) return [$plantilla, null, null];
+        $texto = trim((string)preg_replace('/\s+/u', ' ', (string)($_POST['texto'] ?? '')));
+        if (mb_strlen($texto) < 5) return [null, null, 'Escribe el mensaje que va dentro de la plantilla.'];
+        if (mb_strlen($texto) > 700) return [null, null, 'El mensaje no puede pasar de 700 caracteres.'];
+        return [$plantilla, $texto, null];
+    }
+
+    /** Un envío que todavía se puede pausar, cambiar o reanudar; si no, vuelve a la lista y dice por qué. */
+    private function campanaActiva(string $id): array
+    {
+        $db = Database::conexion();
+        $error = !wa_campana_pausa_lista($db) ? 'Para pausar un envío o cambiarle la plantilla, primero pulsa «Actualizar plataforma» en la Vista rápida.' : null;
+        $c = $error ? null : wa_campana_activa($db, (int)$id);
+        if ($c) return $c;
+        Session::flash('error', $error ?? 'Ese envío ya terminó o se canceló: no queda nadie por recibirlo.');
+        $this->redirigir('whatsapp/campanas');
+    }
+
+    /** "1 persona" o "2.810 personas". */
+    private function personas(int $n): string
+    {
+        return num($n) . ($n === 1 ? ' persona' : ' personas');
+    }
+
+    /** POST: pausa un envío; los que faltan esperan hasta reanudarlo. */
+    public function pausarcampana(string $id = '0'): void
+    {
+        $this->accion('whatsapp/campanas');
+        $c = $this->campanaActiva($id);
+        wa_campana_pausar(Database::conexion(), (int)$c['id']);
+        Auditoria::registrar('wa_campana_pausada', "#{$c['id']} {$c['nombre']} · faltan " . num($c['faltan']));
+        Session::flash('ok', $c['estado'] === 'programada'
+            ? "«{$c['nombre']}» quedó en pausa: no saldrá a su hora hasta que pulses Reanudar."
+            : "«{$c['nombre']}» quedó en pausa: ya no sale nada más. " . ($c['faltan'] === 1 ? 'Falta 1 persona' : 'Faltan ' . $this->personas($c['faltan'])) . ' por recibirlo.');
+        $this->redirigir(($_POST['volver'] ?? '') === 'plantilla' ? 'whatsapp/plantillacampana/' . (int)$c['id'] : 'whatsapp/campanas');
+    }
+
+    /** POST: sigue con los que faltan, con la plantilla que tenga ahora el envío. */
+    public function reanudarcampana(string $id = '0'): void
+    {
+        $this->accion('whatsapp/campanas');
+        $db = Database::conexion();
+        $c = $this->campanaActiva($id);
+        if (!wa_campana_reanudar($db, (int)$c['id'])) {
+            Session::flash('error', "«{$c['nombre']}» sigue en pausa: su plantilla ya no se puede enviar (se eliminó, Meta la pausó o le falta la imagen). Elige otra aquí.");
+            $this->redirigir('whatsapp/plantillacampana/' . (int)$c['id']);
+        }
+        Auditoria::registrar('wa_campana_reanudada', "#{$c['id']} {$c['nombre']} · {$c['plantilla']} · faltan " . num($c['faltan']));
+        Session::flash('ok', $this->siguienteEnvio($db, $c, (string)$c['plantilla']));
+        $this->redirigir('whatsapp/campanas');
+    }
+
+    /** Qué pasa ahora con un envío que quedó andando: a cuántos les llega, con qué plantilla y a qué ritmo. */
+    private function siguienteEnvio(\PDO $db, array $c, string $plantilla): string
+    {
+        if ($c['estado'] === 'programada') {
+            return (string)$c['programada_para'] > wa_campana_ahora()
+                ? "«{$c['nombre']}» sale con «{$plantilla}» el " . date('d/m/Y \a \l\a\s g:i a', strtotime($c['programada_para'])) . '.'
+                : "La hora de «{$c['nombre']}» ya pasó: empieza a salir con «{$plantilla}» en los próximos minutos.";
+        }
+        return "«{$c['nombre']}» sigue: a " . $this->personas($c['faltan']) . ($c['faltan'] === 1 ? ' que falta le llegará' : ' que faltan les llegará') . " «{$plantilla}». "
+             . wa_ritmo_texto($db) . '.';
+    }
+
+    /** Formulario para cambiarle la plantilla a un envío que aún no termina. */
+    public function plantillacampana(string $id = '0'): void
+    {
+        Auth::requerirRol('direccion');
+        $db = Database::conexion();
+        $datos = $this->comun('campanas', 'WhatsApp · Cambiar la plantilla');
+        if (!$datos['disponible']) $this->redirigir('whatsapp/campanas');
+        $datos += ['c' => $this->campanaActiva($id), 'plantillas' => wa_plantillas_para_envio($db), 'ocultas' => wa_campana_plantillas_ocultas($db),
+                   'previo' => Session::get('wa_plantilla_borrador') ?? []];
+        Session::set('wa_plantilla_borrador', null);
+        $this->vista('whatsapp/plantillacampana', $datos);
+    }
+
+    /** POST: cambia la plantilla de un envío. Con "seguir" los que faltan salen de una vez con la nueva; si no, queda en pausa. */
+    public function cambiarplantillacampana(string $id = '0'): void
+    {
+        $this->accion('whatsapp/campanas');
+        $db = Database::conexion();
+        $c = $this->campanaActiva($id);
+        [$plantilla, $texto, $error] = $this->mensajeCampana($db, wa_campana_filtros(json_decode((string)$c['filtros'], true) ?: [])['base']);
+        if (!$error && (int)$plantilla['id'] === (int)$c['plantilla_id'] && (string)$texto === (string)$c['texto']) {
+            $error = 'Esa es la plantilla que ya tiene este envío: elige otra' . ($texto !== null ? ' o cambia el texto' : '') . '.';
+        }
+        if ($error) {
+            Session::flash('error', $error);
+            Session::set('wa_plantilla_borrador', ['plantilla_id' => (int)($_POST['plantilla_id'] ?? 0), 'texto' => (string)($_POST['texto'] ?? '')]);
+            $this->redirigir('whatsapp/plantillacampana/' . (int)$c['id']);
+        }
+        $seguir = !empty($_POST['seguir']);
+        if (!wa_campana_cambiar_plantilla($db, (int)$c['id'], $plantilla, $texto, $seguir)) {
+            Session::flash('error', 'Ese envío terminó o se canceló antes de alcanzar a cambiarlo: no queda nadie por recibirlo.');
+            $this->redirigir('whatsapp/campanas');
+        }
+        $antes = $c['plantilla'] ?? '(eliminada)';
+        $c = wa_campana_activa($db, (int)$c['id']) ?? $c;   // mientras se cambiaba pudo salir alguno más
+        Auditoria::registrar('wa_campana_plantilla', "#{$c['id']} {$c['nombre']} · $antes → {$plantilla['nombre']} · faltan " . num($c['faltan']) . ($seguir ? '' : ' · en pausa'));
+        Session::flash('ok', 'Plantilla cambiada. ' . ($seguir
+            ? $this->siguienteEnvio($db, $c, $plantilla['nombre'])
+            : "«{$c['nombre']}» queda en pausa: cuando pulses Reanudar, " . ($c['estado'] === 'programada' ? "saldrá con «{$plantilla['nombre']}»."
+                : 'a ' . $this->personas($c['faltan']) . ($c['faltan'] === 1 ? ' que falta le llegará' : ' que faltan les llegará') . " «{$plantilla['nombre']}».")));
         $this->redirigir('whatsapp/campanas');
     }
 
@@ -783,7 +896,7 @@ class WhatsappController extends Controller
         $this->accion('whatsapp/campanas');
         $n = wa_campana_cancelar(Database::conexion(), (int)$id);
         Auditoria::registrar('wa_campana_cancelada', "#$id · $n mensajes frenados");
-        Session::flash('ok', "Envío cancelado. $n mensaje" . ($n === 1 ? '' : 's') . ' que no habían salido ya no se enviarán.');
+        Session::flash('ok', 'Envío cancelado. ' . ($n === 1 ? '1 mensaje que no había salido ya no se enviará.' : num($n) . ' mensajes que no habían salido ya no se enviarán.'));
         $this->redirigir('whatsapp/campanas');
     }
 
