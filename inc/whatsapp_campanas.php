@@ -15,6 +15,10 @@
  * "Contactos por invitar" (bases de Excel) o a los dos. A los contactos no les
  * llega si se dieron de baja, dijeron No, ya están en la red (les llega como
  * registro), su invitación no se pudo entregar o aún la esperan en la cola.
+ *
+ * Un envío se puede pausar, cambiar de plantilla y reanudar: quien ya lo recibió
+ * no lo recibe otra vez y los que faltan salen con la nueva. Se pausa solo si su
+ * plantilla se elimina o Meta la rechaza, para no gastar en errores a los que faltan.
  */
 
 /** Prefijo de la clave de las ocasiones internas de las campañas. */
@@ -25,6 +29,9 @@ const WA_CAMPANA_BASES = ['red' => 'Registros de la red', 'contactos' => 'Contac
 
 /** Datos que una plantilla puede usar con los contactos subidos (no tienen panel, líder, puesto ni profesión). */
 const WA_CAMPANA_VARIABLES_CONTACTO = ['primer_nombre', 'nombre', 'zona', 'texto_campana'];
+
+/** Datos de un aviso concreto (quién se unió, el nivel, la tarea): en un envío masivo no tienen valor. */
+const WA_VARIABLES_DE_AVISO = ['invitado', 'nivel_promotor', 'tarea', 'fecha_tarea', 'lugar_tarea'];
 
 /** ¿Ya existe la tabla de campañas? */
 function wa_campanas_disponible(PDO $db): bool
@@ -37,6 +44,21 @@ function wa_campana_contactos_listo(PDO $db): bool
 {
     return wa_contactos_listo($db) && esquema_tiene($db, 'wa_mensajes', 'contacto_id');
 }
+
+/** ¿Ya se puede pausar un envío y cambiarle la plantilla? (hace falta "Actualizar plataforma") */
+function wa_campana_pausa_lista(PDO $db): bool
+{
+    return wa_campanas_disponible($db) && esquema_tiene($db, 'wa_campanas', 'pausada_at');
+}
+
+/** Errores que son de la plantilla y no de la persona (les fallaría a todos): código => qué le pasa. */
+const WA_ERRORES_PLANTILLA = [
+    '132000'  => 'los datos que lleva no son los que pide en Meta',
+    '132001'  => 'Meta no la encuentra o no está aprobada',
+    '132015'  => 'Meta la pausó por bloqueos o reportes',
+    '132016'  => 'Meta la desactivó por bloqueos o reportes',
+    'archivo' => 'le falta la imagen o el video',
+];
 
 /** Rangos de edad rápidos del formulario. */
 const WA_RANGOS_EDAD = ['18-25' => '18 a 25', '26-35' => '26 a 35', '36-50' => '36 a 50', '51-65' => '51 a 65', '66-120' => 'Más de 65'];
@@ -301,11 +323,12 @@ function wa_campana_lanzar(PDO $db, int $id): int
     $c = $st->fetch(PDO::FETCH_ASSOC);
     if (!$c) return 0;
 
-    // Ocasión interna (inactiva: solo la usa esta campaña) con la plantilla elegida
+    // Ocasión interna (inactiva: solo la usa esta campaña). La plantilla se lee al final: si la acaban de cambiar, va la nueva
     $clave = WA_CAMPANA_PREFIJO . $c['id'];
-    $db->prepare("INSERT INTO wa_ocasiones (clave, nombre, tipo, plantilla_id, activa) VALUES (:c, :n, 'evento', :p, 0)
-                  ON DUPLICATE KEY UPDATE plantilla_id = VALUES(plantilla_id), nombre = VALUES(nombre)")
-       ->execute(['c' => $clave, 'n' => mb_substr('Envío: ' . $c['nombre'], 0, 80), 'p' => $c['plantilla_id']]);
+    $db->prepare("INSERT INTO wa_ocasiones (clave, nombre, tipo, activa) VALUES (:c, :n, 'evento', 0) ON DUPLICATE KEY UPDATE nombre = VALUES(nombre)")
+       ->execute(['c' => $clave, 'n' => mb_substr('Envío: ' . $c['nombre'], 0, 80)]);
+    $db->prepare('UPDATE wa_ocasiones SET plantilla_id = (SELECT plantilla_id FROM wa_campanas WHERE id = :id) WHERE clave = :c')
+       ->execute(['id' => $c['id'], 'c' => $clave]);
     $st = $db->prepare('SELECT id FROM wa_ocasiones WHERE clave = :c');
     $st->execute(['c' => $clave]);
     $ocasionId = (int)$st->fetchColumn();
@@ -336,14 +359,21 @@ function wa_campana_lanzar(PDO $db, int $id): int
     return $n;
 }
 
-/** Lanza las campañas programadas cuya hora ya llegó (lo llama el cron). Devuelve [nombre => encolados]. */
+/** Fecha y hora de ahora en la campaña: la de un envío programado se escribe en esta hora, aunque el reloj del servidor tenga otra. */
+function wa_campana_ahora(): string
+{
+    return (new DateTimeImmutable('now', new DateTimeZone((string)wa_cfg('WA_ZONA_HORARIA', 'America/Bogota'))))->format('Y-m-d H:i:s');
+}
+
+/** Lanza las campañas programadas cuya hora ya llegó y no están en pausa (lo llama el cron). Devuelve [nombre => encolados]. */
 function wa_lanzar_programadas(PDO $db): array
 {
     if (!wa_campanas_disponible($db)) return [];
     $r = [];
-    $lista = $db->query("SELECT id, nombre FROM wa_campanas WHERE estado = 'programada' AND (programada_para IS NULL OR programada_para <= NOW())")
-                ->fetchAll(PDO::FETCH_ASSOC);
-    foreach ($lista as $c) $r[$c['nombre']] = wa_campana_lanzar($db, (int)$c['id']);
+    $st = $db->prepare("SELECT id, nombre FROM wa_campanas WHERE estado = 'programada' AND (programada_para IS NULL OR programada_para <= :ahora)"
+                       . (wa_campana_pausa_lista($db) ? ' AND pausada_at IS NULL' : ''));
+    $st->execute(['ahora' => wa_campana_ahora()]);
+    foreach ($st->fetchAll(PDO::FETCH_ASSOC) as $c) $r[$c['nombre']] = wa_campana_lanzar($db, (int)$c['id']);
     return $r;
 }
 
@@ -364,16 +394,144 @@ function wa_campana_cancelar(PDO $db, int $id): int
     return $n;
 }
 
-/** Texto libre de una campaña (variable texto_campana). */
-function wa_campana_texto(PDO $db, int $id): string
+/* ======================= Pausar, cambiar la plantilla y seguir ======================= */
+
+/**
+ * Ocasiones internas de los envíos en pausa, listas para un IN (…) de SQL ('0' si no hay).
+ * Sus mensajes se quedan en la cola, sin salir, hasta que se reanude el envío.
+ */
+function wa_campanas_en_pausa(PDO $db): string
 {
-    static $cache = [];
-    if (!isset($cache[$id])) {
-        $st = $db->prepare('SELECT texto FROM wa_campanas WHERE id = :id');
-        $st->execute(['id' => $id]);
-        $cache[$id] = (string)$st->fetchColumn();
+    if (!wa_campana_pausa_lista($db)) return '0';
+    $ids = $db->query('SELECT ocasion_id FROM wa_campanas WHERE pausada_at IS NOT NULL AND ocasion_id IS NOT NULL')->fetchAll(PDO::FETCH_COLUMN);
+    return $ids ? implode(',', array_map('intval', $ids)) : '0';
+}
+
+/**
+ * Un envío que todavía no termina: programado, o con personas por recibirlo. Trae su plantilla,
+ * los 'enviados' y cuántas personas 'faltan'. Devuelve null si ya terminó, se canceló o no existe.
+ */
+function wa_campana_activa(PDO $db, int $id): ?array
+{
+    $st = $db->prepare("SELECT c.*, p.nombre AS plantilla,
+                               (SELECT COUNT(*) FROM wa_mensajes m WHERE m.ocasion_id = c.ocasion_id AND m.estado = 'pendiente') AS pendientes,
+                               (SELECT COUNT(*) FROM wa_mensajes m WHERE m.ocasion_id = c.ocasion_id AND m.enviado_at IS NOT NULL) AS enviados
+                        FROM wa_campanas c LEFT JOIN wa_plantillas p ON p.id = c.plantilla_id
+                        WHERE c.id = :id AND c.estado <> 'cancelada'");
+    $st->execute(['id' => $id]);
+    $c = $st->fetch(PDO::FETCH_ASSOC);
+    if (!$c) return null;
+    $c['faltan'] = $c['estado'] === 'programada' ? (int)$c['audiencia'] : (int)$c['pendientes'];
+    return $c['estado'] === 'programada' || $c['faltan'] > 0 ? $c : null;
+}
+
+/**
+ * Pausa un envío: los que faltan se quedan en la cola y, si estaba programado, no sale a su hora.
+ * Tiene efecto de una vez, también en la vuelta que esté corriendo (wa_campana_sigue).
+ * $motivo dice por qué, cuando se pausa solo. Devuelve false si falta "Actualizar plataforma".
+ */
+function wa_campana_pausar(PDO $db, int $id, ?string $motivo = null): bool
+{
+    if (!wa_campana_pausa_lista($db)) return false;
+    $db->prepare("UPDATE wa_campanas SET pausada_at = COALESCE(pausada_at, NOW()), pausa_motivo = COALESCE(:m, pausa_motivo) WHERE id = :id AND estado <> 'cancelada'")
+       ->execute(['m' => $motivo === null ? null : mb_substr($motivo, 0, 255), 'id' => $id]);
+    return true;
+}
+
+/**
+ * Reanuda un envío en pausa: los que faltan salen al ritmo de siempre, con la plantilla que tenga ahora.
+ * Devuelve false (y sigue en pausa) si esa plantilla ya no se puede enviar: primero hay que elegir otra.
+ */
+function wa_campana_reanudar(PDO $db, int $id): bool
+{
+    $st = $db->prepare('SELECT plantilla_id FROM wa_campanas WHERE id = :id');
+    $st->execute(['id' => $id]);
+    if (!in_array((int)$st->fetchColumn(), array_map('intval', array_column(wa_plantillas_para_envio($db), 'id')), true)) return false;
+    $db->prepare('UPDATE wa_campanas SET pausada_at = NULL, pausa_motivo = NULL WHERE id = :id')->execute(['id' => $id]);
+    return true;
+}
+
+/**
+ * Cambia la plantilla (y el texto libre) de un envío: quien ya lo recibió se queda con el que le llegó y
+ * los que faltan lo reciben con la nueva. $seguir = false lo deja en pausa.
+ *
+ * Mientras se cambia, el envío queda en pausa y se espera a que termine la vuelta que esté corriendo: así
+ * ningún mensaje queda guardado con una plantilla o un texto distinto del que salió.
+ * Devuelve false si el envío terminó o se canceló antes de alcanzar a cambiarlo.
+ */
+function wa_campana_cambiar_plantilla(PDO $db, int $id, array $plantilla, ?string $texto, bool $seguir): bool
+{
+    if (!wa_campana_pausar($db, $id)) return false;
+    $bloqueo = (int)$db->query("SELECT GET_LOCK('wa_cola', 20)")->fetchColumn() === 1;
+    try {
+        $c = wa_campana_activa($db, $id);
+        if (!$c) {
+            $db->prepare('UPDATE wa_campanas SET pausada_at = NULL WHERE id = :id')->execute(['id' => $id]);
+            return false;
+        }
+        // Lo que ya salió con la plantilla de antes: cuál era, con qué texto y hasta cuándo
+        $etapas = wa_campana_etapas($c['cambios']);
+        $st = $db->prepare('SELECT COUNT(*) AS intentos, COALESCE(SUM(enviado_at IS NOT NULL), 0) AS enviados, MAX(plantilla) AS plantilla, NOW() AS ahora
+                            FROM wa_mensajes WHERE ocasion_id = :o AND COALESCE(enviado_at, error_at) > :d');
+        $st->execute(['o' => (int)$c['ocasion_id'], 'd' => $etapas ? end($etapas)['hasta'] : '1970-01-01 00:00:00']);
+        $antes = $st->fetch(PDO::FETCH_ASSOC);
+        if ((int)$antes['intentos']) {
+            $etapas[] = ['plantilla' => (string)($antes['plantilla'] ?? $c['plantilla']), 'texto' => $c['texto'], 'hasta' => $antes['ahora'], 'enviados' => (int)$antes['enviados']];
+        }
+
+        $db->beginTransaction();
+        try {
+            $db->prepare('UPDATE wa_campanas SET plantilla_id = :p, texto = :t, cambios = :c, pausa_motivo = NULL WHERE id = :id')
+               ->execute(['p' => (int)$plantilla['id'], 't' => $texto, 'c' => $etapas ? json_encode($etapas, JSON_UNESCAPED_UNICODE) : null, 'id' => $id]);
+            $db->prepare('UPDATE wa_ocasiones SET plantilla_id = :p WHERE clave = :c')->execute(['p' => (int)$plantilla['id'], 'c' => WA_CAMPANA_PREFIJO . $id]);
+            // Los que esperaban un reintento empiezan de cero con la nueva
+            $db->prepare("UPDATE wa_mensajes SET plantilla = NULL, intentos = 0, error_codigo = NULL, error_detalle = NULL
+                          WHERE ocasion_id = :o AND estado = 'pendiente' AND intentos > 0")->execute(['o' => (int)$c['ocasion_id']]);
+            $db->commit();
+        } catch (Throwable $e) {
+            $db->rollBack();   // el envío queda en pausa con la plantilla que tenía
+            throw $e;
+        }
+        // El segundo del cambio es todavía de la plantilla anterior: lo próximo sale en el siguiente
+        if ((int)$antes['intentos']) $db->query('SELECT SLEEP(1)')->fetchColumn();
+        if ($seguir) $db->prepare('UPDATE wa_campanas SET pausada_at = NULL WHERE id = :id')->execute(['id' => $id]);
+        return true;
+    } finally {
+        if ($bloqueo) $db->query("SELECT RELEASE_LOCK('wa_cola')");
     }
-    return $cache[$id];
+}
+
+/**
+ * ¿Un mensaje de la vuelta que está corriendo todavía puede salir como se cargó? No, si entre tanto pausaron o
+ * cancelaron el envío, le cambiaron la plantilla o la persona se dio de baja: se queda para la próxima vuelta.
+ */
+function wa_campana_sigue(PDO $db, int $id, array $m): bool
+{
+    $st = $db->prepare("SELECT 1 FROM wa_mensajes m JOIN wa_ocasiones o ON o.id = m.ocasion_id JOIN wa_campanas c ON c.id = :c
+                        WHERE m.id = :m AND m.estado = 'pendiente' AND c.estado = 'enviando' AND o.plantilla_id <=> :p"
+                       . (wa_campana_pausa_lista($db) ? ' AND c.pausada_at IS NULL' : ''));
+    $st->execute(['c' => $id, 'm' => $m['id'], 'p' => $m['plantilla_id']]);
+    return (bool)$st->fetchColumn();
+}
+
+/** Plantillas que tuvo un envío antes de la actual, en orden: [['plantilla', 'texto', 'hasta', 'enviados']…]. */
+function wa_campana_etapas(?string $cambios): array
+{
+    $e = json_decode((string)$cambios, true);
+    return is_array($e) ? array_values(array_filter($e, fn($x) => is_array($x) && !empty($x['hasta']))) : [];
+}
+
+/** Texto libre de un envío (variable texto_campana): el de ahora o, si el mensaje ya salió, el que llevaba en ese momento. */
+function wa_campana_texto(PDO $db, int $id, ?string $salio = null): string
+{
+    $st = $db->prepare('SELECT texto, ' . (wa_campana_pausa_lista($db) ? 'cambios' : 'NULL AS cambios') . ' FROM wa_campanas WHERE id = :id');
+    $st->execute(['id' => $id]);
+    $c = $st->fetch(PDO::FETCH_ASSOC);
+    if (!$c) return '';
+    if ($salio !== null) {
+        foreach (wa_campana_etapas($c['cambios']) as $e) if ($salio <= $e['hasta']) return (string)($e['texto'] ?? '');
+    }
+    return (string)$c['texto'];
 }
 
 /** Plantillas que sirven para un envío masivo: aprobadas, compatibles y con sus variables asignadas. */
@@ -383,7 +541,34 @@ function wa_plantillas_para_envio(PDO $db): array
     return array_values(array_filter($todas, function ($p) {
         $campos = array_filter(explode(',', (string)$p['variables']));
         if (count($campos) !== (int)$p['num_variables'] || !wa_plantilla_con_archivo($p)) return false;   // con imagen o video, hace falta el archivo
-        // Variables que dependen de un evento concreto no tienen valor en un envío masivo
-        return !array_intersect($campos, ['invitado', 'nivel_promotor', 'tarea', 'fecha_tarea', 'lugar_tarea']);
+        return !array_intersect($campos, WA_VARIABLES_DE_AVISO);
     }));
+}
+
+/** Por qué una plantilla todavía no se le puede enviar a nadie (null si ya se puede): Meta, su contenido o sus variables. */
+function wa_plantilla_motivo_no_lista(array $p): ?string
+{
+    return match (true) {
+        $p['estado_meta'] === 'PAUSED'   => 'Meta la pausó (por bloqueos o reportes)',
+        $p['estado_meta'] !== 'APPROVED' => 'Meta aún la está revisando: en un rato pulsa «Traer plantillas de Meta» en la pestaña Plantillas',
+        !$p['compatible']                => 'tiene algo que la plataforma no puede enviar (documento, ubicación, botones con datos o variables con nombre)',
+        count(array_filter(explode(',', (string)$p['variables']))) !== (int)$p['num_variables']
+                                         => 'falta decir qué dato va en cada {{número}} (en la pestaña Plantillas)',
+        default                          => null,
+    };
+}
+
+/** Plantillas que no salen en la lista de un envío masivo, agrupadas por el motivo: [motivo => [nombres]]. */
+function wa_campana_plantillas_ocultas(PDO $db): array
+{
+    $r = [];
+    $filas = $db->query("SELECT * FROM wa_plantillas WHERE estado_meta IN ('APPROVED', 'PENDING', 'IN_APPEAL', 'PAUSED')
+                         AND COALESCE(categoria, '') <> 'AUTHENTICATION' ORDER BY nombre")->fetchAll(PDO::FETCH_ASSOC);
+    foreach ($filas as $p) {
+        $motivo = wa_plantilla_motivo_no_lista($p)
+            ?? (!wa_plantilla_con_archivo($p) ? 'le falta la imagen o el video: súbelo en la pestaña Plantillas' : null)
+            ?? (array_intersect(explode(',', (string)$p['variables']), WA_VARIABLES_DE_AVISO) ? 'usa datos de un aviso concreto (quién se unió, el nivel o la tarea)' : null);
+        if ($motivo !== null) $r[$motivo][] = $p['nombre'];
+    }
+    return $r;
 }

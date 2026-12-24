@@ -109,11 +109,13 @@ $filtrosEstado = ['' => 'Todos', 'por_enviar' => 'Por enviar', 'en_cola' => 'En 
       $('vEta').textContent = `Faltan ${fmt(r.en_cola)}: a ${pm} por minuto son unas ${h ? h + ' h ' : ''}${m} min de envío`
         + (r.dias_restantes > 1 ? ` (≈ ${r.dias_restantes} días con el horario y el tope actuales).` : '.') + ' ' + r.texto_ritmo + '.';
     } else $('vEta').textContent = r.texto_ritmo + '.';
+    if (r.en_pausa) $('vEta').textContent += ` ⏸ ${fmt(r.en_pausa)} ${r.en_pausa === 1 ? 'mensaje' : 'mensajes'} de envíos masivos en pausa: se reanudan en la pestaña Mensajes masivos.`;
 
     // ¿Está saliendo? (la última vuelta que envió algo)
     const s = r.hace_vuelta;
     if (r.detenido) estado('⛔ Se detuvo: ' + r.detenido, 'mal');
     else if (!r.en_horario) estado('⏸ Fuera del horario de envío. ' + r.texto_ritmo + '.', '');
+    else if (!r.en_cola && r.en_pausa) estado('⏸ No está saliendo nada: lo que falta es de envíos masivos en pausa.', '');
     else if (!r.en_cola) estado('✅ No hay mensajes en cola: todo lo que se puso en cola ya salió.', 'bien');
     else if (!r.quedan_hoy) estado('⛔ Se alcanzó el tope diario: lo que falta sale mañana. Puedes subir el tope en Ritmo de envío.', 'mal');
     else if (s === null) estado('🔴 Todavía no ha corrido ninguna vuelta de envío. Pon el cron de cPanel a correr cada minuto, o activa «Enviar desde esta página».', 'mal');

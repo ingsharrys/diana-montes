@@ -23,9 +23,11 @@ class WhatsApp extends Model
      */
     public function metricas(int $dias): array
     {
+        $pausadas = wa_campanas_en_pausa($this->db);
         $f = $this->consultarUno(
             "SELECT COUNT(*) AS total,
-                    COALESCE(SUM(m.estado = 'pendiente'), 0)     AS pendientes,
+                    COALESCE(SUM(m.estado = 'pendiente' AND m.ocasion_id NOT IN ($pausadas)), 0) AS pendientes,
+                    COALESCE(SUM(m.estado = 'pendiente' AND m.ocasion_id IN ($pausadas)), 0)     AS en_pausa,
                     COALESCE(SUM(m.enviado_at IS NOT NULL), 0)   AS enviados,
                     COALESCE(SUM(m.entregado_at IS NOT NULL), 0) AS entregados,
                     COALESCE(SUM(m.leido_at IS NOT NULL), 0)     AS leidos,
@@ -54,7 +56,8 @@ class WhatsApp extends Model
                     COALESCE(SUM(m.entregado_at IS NOT NULL), 0) AS entregados,
                     COALESCE(SUM(m.leido_at IS NOT NULL), 0)     AS leidos,
                     COALESCE(SUM(m.estado = 'error'), 0)         AS errores,
-                    COALESCE(SUM(m.estado = 'pendiente'), 0)     AS pendientes
+                    COALESCE(SUM(m.estado = 'pendiente'), 0)     AS pendientes,
+                    o.id IN (" . wa_campanas_en_pausa($this->db) . ") AS en_pausa
              FROM wa_ocasiones o JOIN wa_mensajes m ON m.ocasion_id = o.id" . $this->periodo($dias) . "
              GROUP BY o.id, o.nombre ORDER BY total DESC"
         );
@@ -274,13 +277,16 @@ class WhatsApp extends Model
         return (int)$this->db->lastInsertId();
     }
 
-    /** Cuántos mensajes puede enviar hoy la plataforma todavía (tope diario). */
+    /** Cuántos mensajes puede enviar hoy la plataforma todavía (tope diario), cuántos hay en cola y cuántos en pausa. */
     public function cupoHoy(): array
     {
         // Un solo tope diario: mensajes a la red + invitaciones a contactos
         $hoy = (int)($this->consultarUno('SELECT COUNT(*) c FROM wa_mensajes WHERE enviado_at >= CURDATE()')['c'] ?? 0) + wa_contactos_enviados_hoy($this->db);
-        $pendientes = (int)($this->consultarUno("SELECT COUNT(*) c FROM wa_mensajes WHERE estado = 'pendiente'")['c'] ?? 0);
+        $pausadas = wa_campanas_en_pausa($this->db);
+        $cola = $this->consultarUno("SELECT COALESCE(SUM(ocasion_id NOT IN ($pausadas)), 0) AS pendientes, COALESCE(SUM(ocasion_id IN ($pausadas)), 0) AS en_pausa
+                                     FROM wa_mensajes WHERE estado = 'pendiente'");
         $tope = wa_ritmo($this->db)['tope'];
-        return ['tope' => $tope, 'enviados_hoy' => $hoy, 'disponible' => max(0, $tope - $hoy), 'pendientes' => $pendientes];
+        return ['tope' => $tope, 'enviados_hoy' => $hoy, 'disponible' => max(0, $tope - $hoy),
+                'pendientes' => (int)$cola['pendientes'], 'en_pausa' => (int)$cola['en_pausa']];
     }
 }

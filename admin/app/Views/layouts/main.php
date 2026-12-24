@@ -51,7 +51,7 @@ $enMando  = isset($pestanas[$seccion]);
       <?php foreach ($menu as [$destino, $ico, $etiqueta, $roles]):
         if ($roles && !Auth::tieneRol(...$roles)) continue;
         // Una sección no se marca cuando se está en una de sus subpáginas que tiene su propio ítem (Registrar, Verificar, Mensajes masivos)
-        $esMasivo = in_array($ruta, ['whatsapp/campanas', 'whatsapp/nuevacampana'], true);
+        $esMasivo = (bool)preg_match('#^whatsapp/(campanas|nuevacampana|plantillacampana)(/|$)#', $ruta);
         $activo = $ruta === $destino || ($destino === 'whatsapp/campanas' && $esMasivo)
                || ($seccion === $destino && !$esMasivo && !in_array($ruta, ['simpatizantes/crear', 'simpatizantes/verificar'], true)); ?>
         <a class="rail-item <?= $activo ? 'activo' : '' ?>" href="<?= url($destino) ?>" <?= $activo ? 'aria-current="page"' : '' ?>>
