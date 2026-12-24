@@ -4,8 +4,8 @@
  *   php admin/cron/whatsapp_diagnostico.php
  *
  * Muestra si la plataforma está al día, si hay credenciales (sin mostrarlas),
- * el estado de las plantillas de "Conversemos" y lo último que llegó por el
- * webhook. Los celulares salen enmascarados.
+ * el estado de las plantillas de "Conversemos", si llegaron las últimas pruebas
+ * y lo último que llegó por el webhook. Los celulares salen enmascarados.
  */
 if (PHP_SAPI !== 'cli') { http_response_code(403); exit; }
 require_once __DIR__ . '/../bootstrap.php';
@@ -43,6 +43,16 @@ $linea("Avisos de entregado recibidos (30 días): $entregados de $enviados envia
 $linea(PHP_EOL . '== Últimas llamadas al webhook (' . wa_traza_archivo() . ') ==');
 $traza = is_file(wa_traza_archivo()) ? array_slice(file(wa_traza_archivo(), FILE_IGNORE_NEW_LINES), -15) : [];
 $linea($traza ? implode(PHP_EOL, $traza) : 'Ninguna registrada todavía: Meta no ha llamado al webhook desde esta actualización.');
+
+if (wa_pruebas_listo($db)) {
+    $linea(PHP_EOL . '== Últimas pruebas de plantillas ==');
+    $pruebas = wa_pruebas_recientes($db, 10);
+    if (!$pruebas) $linea('Todavía no hay ninguna.');
+    foreach ($pruebas as $p) {
+        $linea($p['created_at'] . '  ' . enmascarar($p['telefono']) . "  {$p['plantilla']}: {$p['estado']}"
+             . ($p['estado'] === 'error' ? " ({$p['error_codigo']}) " . ($p['motivo']['titulo'] ?? $p['error_detalle']) : ''));
+    }
+}
 
 $linea(PHP_EOL . '== Plantillas de Conversemos ==');
 $st = $db->prepare('SELECT nombre, idioma, estado_meta, extras FROM wa_plantillas WHERE nombre IN (:a, :b)');

@@ -44,6 +44,7 @@ require_once __DIR__ . '/whatsapp_contactos.php';
 require_once __DIR__ . '/whatsapp_fechas.php';
 require_once __DIR__ . '/whatsapp_media.php';
 require_once __DIR__ . '/whatsapp_reemplazos.php';
+require_once __DIR__ . '/whatsapp_pruebas.php';
 
 /** Dirección pública del sitio (para los enlaces que van en los mensajes). */
 function wa_sitio(): string
@@ -599,7 +600,9 @@ function wa_resultado(array $r): array
 {
     [$http, $j] = $r;
     if ($http >= 200 && $http < 300 && !empty($j['messages'][0]['id'])) {
-        return ['ok' => true, 'wamid' => $j['messages'][0]['id'], 'codigo' => null, 'detalle' => null, 'reintentar' => false, 'credenciales' => false];
+        return ['ok' => true, 'wamid' => $j['messages'][0]['id'], 'codigo' => null, 'detalle' => null, 'reintentar' => false, 'credenciales' => false,
+                // Meta la aceptó pero la tiene en espera mientras revisa la calidad de la plantilla
+                'retenido' => ($j['messages'][0]['message_status'] ?? '') === 'held_for_quality_assessment'];
     }
     $e = $j['error'] ?? [];
     $codigo = (string)($e['code'] ?? $http);
@@ -818,17 +821,20 @@ function wa_traza(string $linea): void
     @file_put_contents($f, date('Y-m-d H:i:s') . '  ' . $linea . PHP_EOL, FILE_APPEND | LOCK_EX);
 }
 
-/** Resumen de una notificación de Meta para el registro: campo, mensajes y estados (sin contenido). */
+/** Resumen de una notificación de Meta para el registro: campo, mensajes y estados con su código de error (sin contenido). */
 function wa_traza_resumen(array $payload): string
 {
-    $campos = []; $msgs = 0; $estados = 0; $tipos = [];
+    $campos = []; $msgs = 0; $estados = 0; $tipos = []; $cuales = [];
     foreach ($payload['entry'] ?? [] as $e) foreach ($e['changes'] ?? [] as $c) {
         $campos[] = $c['field'] ?? '?';
         $msgs += count($c['value']['messages'] ?? []);
         $estados += count($c['value']['statuses'] ?? []);
         foreach ($c['value']['messages'] ?? [] as $m) $tipos[] = $m['type'] ?? '?';
+        foreach ($c['value']['statuses'] ?? [] as $s) $cuales[] = ($s['status'] ?? '?') . (isset($s['errors'][0]['code']) ? ' ' . $s['errors'][0]['code'] : '');
     }
-    return 'campo=' . (implode(',', array_unique($campos)) ?: '—') . " mensajes=$msgs" . ($tipos ? ' (' . implode(',', $tipos) . ')' : '') . " estados=$estados";
+    $linea = 'campo=' . (implode(',', array_unique($campos)) ?: '—') . " mensajes=$msgs" . ($tipos ? ' (' . implode(',', $tipos) . ')' : '')
+           . " estados=$estados" . ($cuales ? ' (' . implode(', ', array_unique($cuales)) . ')' : '');
+    return mb_substr(preg_replace('/[[:cntrl:]]+/', ' ', $linea), 0, 300);   // también se anotan llamadas que no son de Meta
 }
 
 /** Verifica la firma X-Hub-Signature-256 que Meta calcula con el App Secret. */
@@ -881,8 +887,10 @@ function wa_procesar_webhook(PDO $db, array $payload): array
                 $st = $db->prepare($sql[$tipo]);
                 $st->execute($p);
                 $r['estados'] += $st->rowCount();
-                // Invitaciones a contactos (no están en wa_mensajes)
-                if ($st->rowCount() === 0) $r['estados'] += wa_contactos_estado_webhook($db, $tipo, $s['id'], $p['ts'] ?? time(), $p['d'] ?? null);
+                if ($st->rowCount() > 0) continue;
+                // No está en wa_mensajes: es una invitación a un contacto o una prueba de plantilla
+                $r['estados'] += wa_contactos_estado_webhook($db, $tipo, $s['id'], $p['ts'] ?? time(), $p['d'] ?? null)
+                    ?: wa_prueba_aviso($db, $tipo, $s['id'], substr((string)($s['recipient_id'] ?? ''), -10), $p['c'] ?? null, $p['d'] ?? null);
             }
 
             foreach ($v['messages'] ?? [] as $msg) {

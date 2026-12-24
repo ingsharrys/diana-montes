@@ -149,6 +149,7 @@ function datos_eliminar_simpatizante(PDO $db, int $id): ?string
         $ej('UPDATE simpatizantes SET referido_por = :padre WHERE referido_por = :id', ['padre' => $s['referido_por'], 'id' => $id]);
         if (esquema_tiene($db, 'wa_mensajes'))        $ej('DELETE FROM wa_mensajes WHERE simpatizante_id = :id', ['id' => $id]);
         if (esquema_tiene($db, 'wa_entrantes'))       $ej('DELETE FROM wa_entrantes WHERE simpatizante_id = :id OR telefono = :t', ['id' => $id, 't' => $s['telefono']]);
+        if (esquema_tiene($db, 'wa_pruebas'))         $ej('DELETE FROM wa_pruebas WHERE telefono = :t', ['t' => $s['telefono']]);
         if (esquema_tiene($db, 'wa_contactos')) {
             $st = $db->prepare('SELECT id FROM wa_contactos WHERE simpatizante_id = :id OR telefono = :t');
             $st->execute(['id' => $id, 't' => (string)$s['telefono']]);
@@ -168,10 +169,15 @@ function datos_eliminar_simpatizante(PDO $db, int $id): ?string
     return $s['nombre'];
 }
 
-/** Borra la ficha de un contacto subido y sus mensajes masivos (también los que esperaban en la cola). */
+/** Borra la ficha de un contacto subido, sus mensajes masivos (también los que esperaban en la cola) y las pruebas a su celular. */
 function datos_borrar_contacto(PDO $db, int $id): void
 {
     if (esquema_tiene($db, 'wa_mensajes', 'contacto_id')) $db->prepare('DELETE FROM wa_mensajes WHERE contacto_id = :id')->execute(['id' => $id]);
+    if (esquema_tiene($db, 'wa_pruebas')) {
+        $st = $db->prepare('SELECT telefono FROM wa_contactos WHERE id = :id');
+        $st->execute(['id' => $id]);
+        $db->prepare('DELETE FROM wa_pruebas WHERE telefono = :t')->execute(['t' => (string)$st->fetchColumn()]);
+    }
     $db->prepare('DELETE FROM wa_contactos WHERE id = :id')->execute(['id' => $id]);
 }
 

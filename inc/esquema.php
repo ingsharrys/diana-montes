@@ -375,6 +375,19 @@ function esquema_pasos(): array
             'pausar un envío masivo, cambiarle la plantilla y seguir'],
         ['wa_plantillas', 'motivo_rechazo', 'ALTER TABLE wa_plantillas ADD COLUMN motivo_rechazo VARCHAR(255) NULL', 'motivo de rechazo de las plantillas de WhatsApp'],
         ['wa_plantillas', 'extras', 'ALTER TABLE wa_plantillas ADD COLUMN extras TEXT NULL', 'encabezado, pie y botones de las plantillas de WhatsApp'],
+        // Pruebas de plantillas: lo que Meta avisa después de aceptarlas (inc/whatsapp_pruebas.php)
+        ['wa_pruebas', null, "CREATE TABLE IF NOT EXISTS wa_pruebas (
+              id INT AUTO_INCREMENT PRIMARY KEY,
+              telefono VARCHAR(10) NOT NULL,
+              plantilla VARCHAR(120) NOT NULL,
+              wamid VARCHAR(128) NULL,
+              estado ENUM('enviando','aceptado','retenido','enviado','error','entregado','leido') NOT NULL DEFAULT 'enviando',
+              error_codigo VARCHAR(20) NULL,
+              error_detalle VARCHAR(255) NULL,
+              created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+              UNIQUE KEY uq_wa_prueba_wamid (wamid),
+              KEY idx_wa_prueba_tel (telefono)
+            ) DEFAULT CHARSET=utf8mb4", 'saber si cada prueba de WhatsApp llegó o por qué no'],
 
         // ---------- "Conversemos": respuestas Sí / No y chat de datos ----------
         ['wa_conversemos', null, "CREATE TABLE IF NOT EXISTS wa_conversemos (
