@@ -340,9 +340,7 @@ function conv_guardar(PDO $db, array $p, string $campo, string $valor): array
             $db->prepare('UPDATE wa_conversemos SET completado_at = NOW() WHERE id = :id')->execute(['id' => $p['conv_id']]);
             $st = $db->prepare('SELECT campos FROM wa_conversemos WHERE id = :id');
             $st->execute(['id' => $p['conv_id']]);
-            $db->prepare("INSERT INTO auditoria (usuario_id, accion, detalle, ip) VALUES (NULL, 'conversemos_datos', :d, :ip)")
-               ->execute(['d' => 'Registro #' . $simp . ' confirmó sus datos por el chat' . (($c = $st->fetchColumn()) ? " ($c)" : ''),
-                          'ip' => $_SERVER['REMOTE_ADDR'] ?? '']);
+            auditoria_anotar($db, null, 'conversemos_datos', 'Registro #' . $simp . ' confirmó sus datos por el chat' . (($c = $st->fetchColumn()) ? " ($c)" : ''));
             return [true, ''];
     }
     return [false, 'Pregunta no válida.'];
@@ -510,9 +508,7 @@ function conv_registrar(PDO $db, array $inv, array $datos, bool $deConfianza = t
         $db->prepare("UPDATE wa_contactos SET simpatizante_id = :s, registrado_at = NOW(), respuesta = COALESCE(respuesta, 'si') WHERE id = :id")
            ->execute(['s' => $nuevo['id'], 'id' => $contacto['id']]);
     }
-    $db->prepare("INSERT INTO auditoria (usuario_id, accion, detalle, ip) VALUES (NULL, 'registro_whatsapp', :d, :ip)")
-       ->execute(['d' => 'Doc ' . substr($datos['documento'], 0, 3) . '··· por el chat de WhatsApp' . ($deConfianza ? '' : ' (sin enlace personal)'),
-                  'ip' => $_SERVER['REMOTE_ADDR'] ?? '']);
+    auditoria_anotar($db, null, 'registro_whatsapp', 'Doc ' . substr($datos['documento'], 0, 3) . '··· por el chat de WhatsApp' . ($deConfianza ? '' : ' (sin enlace personal)'));
     return [true, '', conv_invitacion_a_datos($db, $inv)];
 }
 

@@ -14,6 +14,7 @@
  */
 require_once __DIR__ . '/esquema.php';
 require_once __DIR__ . '/validacion.php';
+require_once __DIR__ . '/auditoria.php';
 require_once __DIR__ . '/whatsapp.php';
 require_once __DIR__ . '/red.php';
 

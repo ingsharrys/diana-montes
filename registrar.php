@@ -147,12 +147,7 @@ try {
 $promotor = $nuevo['token'] ? ['codigo' => $nuevo['codigo'], 'token' => $nuevo['token'], 'usuario' => $pideClave ? $documento : null] : null;
 
 /* Auditoría del registro público */
-$db->prepare('INSERT INTO auditoria (usuario_id, accion, detalle, ip)
-              VALUES (NULL, \'registro_landing\', :d, :ip)')
-   ->execute([
-       'd'  => 'Doc ' . substr($documento, 0, 3) . '··· vía ' . ($ref ?: 'equipo'),
-       'ip' => $_SERVER['REMOTE_ADDR'] ?? '',
-   ]);
+auditoria_anotar($db, null, 'registro_landing', 'Doc ' . substr($documento, 0, 3) . '··· vía ' . ($ref ?: 'equipo'));
 
 $_SESSION['ultimo_registro'] = time();
 

@@ -121,8 +121,7 @@ final class Nucleo
 
     public static function auditar(PDO $db, ?int $usuarioId, string $accion, string $detalle = ''): void
     {
-        $db->prepare('INSERT INTO auditoria (usuario_id, accion, detalle, ip) VALUES (:u, :a, :d, :ip)')
-           ->execute(['u' => $usuarioId, 'a' => $accion, 'd' => mb_substr($detalle, 0, 255), 'ip' => self::ip()]);
+        auditoria_anotar($db, $usuarioId, $accion, mb_substr($detalle, 0, 255));
     }
 
     /** Fecha en formato ISO para la app (o null). */

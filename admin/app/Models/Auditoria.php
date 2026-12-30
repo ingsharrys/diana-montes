@@ -1,23 +1,16 @@
 <?php
 namespace Models;
 
-use Core\Model;
 use Core\Auth;
+use Core\Database;
+use Core\Model;
 
 class Auditoria extends Model
 {
-    /** Registra una acción. Llamar en cada operación sensible. */
+    /** Registra una acción. Llamar en cada operación sensible (si no se puede anotar, la acción sigue). */
     public static function registrar(string $accion, string $detalle = ''): void
     {
-        (new self())->ejecutar(
-            'INSERT INTO auditoria (usuario_id, accion, detalle, ip) VALUES (:u, :a, :d, :ip)',
-            [
-                'u'  => Auth::id(),
-                'a'  => $accion,
-                'd'  => $detalle,
-                'ip' => $_SERVER['REMOTE_ADDR'] ?? '',
-            ]
-        );
+        auditoria_anotar(Database::conexion(), Auth::id(), $accion, $detalle);
     }
 
     public function recientes(int $limite = 30): array
