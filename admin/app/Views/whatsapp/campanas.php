@@ -27,6 +27,7 @@ $confirmaReanudar = function (array $c): string {
 };
 $pct = fn($a, $b) => $b ? round($a * 100 / $b) : 0;
 $diasCola = $cupo['tope'] ? (int)ceil($cupo['pendientes'] / $cupo['tope']) : 0;
+$editaEnviados = $esDireccion && $enviadosListo;   // «Enviados» se puede escribir a mano
 ?>
 
 <div class="grid g4" style="margin-top:14px">
@@ -62,13 +63,17 @@ $diasCola = $cupo['tope'] ? (int)ceil($cupo['pendientes'] / $cupo['tope']) : 0;
   <p class="nota-base small" style="margin:4px 0 10px">⏸ Ya puedes pausar un envío, cambiarle la plantilla y seguir con los que faltan. Para activarlo, pulsa <b>«Actualizar plataforma»</b> en la
     <a href="<?= url('dashboard') ?>">Vista rápida</a>.</p>
   <?php endif; ?>
+  <?php if ($esDireccion && !$enviadosListo): ?>
+  <p class="nota-base small" style="margin:4px 0 10px">✏️ Para poder escribir a mano los <b>Enviados</b>, pulsa <b>«Actualizar plataforma»</b> en la <a href="<?= url('dashboard') ?>">Vista rápida</a>.</p>
+  <?php endif; ?>
   <div class="tbl-wrap">
   <table class="cola envios">
     <tr><th>Envío</th><th>Estado</th><th style="text-align:right">Personas</th><th style="min-width:150px">Avance</th>
-        <th style="text-align:right">Entregados</th><th style="text-align:right">Leídos</th><th style="text-align:right">Errores</th><th style="text-align:right">Respuestas</th></tr>
+        <th style="text-align:right">Enviados</th><th style="text-align:right">Entregados</th><th style="text-align:right">Leídos</th><th style="text-align:right">Errores</th><th style="text-align:right">Respuestas</th></tr>
     <?php foreach ($campanas as $c):
-      $total = (int)$c['total']; $env = (int)$c['enviados']; $cuenta = $total ?: (int)$c['audiencia']; ?>
-    <tr>
+      $total = (int)$c['total']; $env = (int)$c['enviados']; $cuenta = $total ?: (int)$c['audiencia'];
+      $aMano = isset($c['enviados_manual']); $muestra = $aMano ? (int)$c['enviados_manual'] : $env; $recien = $envioCambiado === (int)$c['id']; ?>
+    <tr id="envio-<?= (int)$c['id'] ?>">
       <td><b><?= e($c['nombre']) ?></b><br><span class="small"><?= e((string)$c['resumen']) ?></span>
         <br><span class="muted small">Plantilla <?= e((string)($c['plantilla'] ?? '(eliminada)')) ?> · <?= e(date('d/m/Y', strtotime($c['created_at']))) ?><?= $c['autor'] ? ' · ' . e($c['autor']) : '' ?></span>
         <?php foreach (wa_campana_etapas($c['cambios'] ?? null) as $x): if (!$x['enviados']) continue; ?>
@@ -99,6 +104,11 @@ $diasCola = $cupo['tope'] ? (int)ceil($cupo['pendientes'] / $cupo['tope']) : 0;
       <td><?php if ($total): ?><div class="progreso mini<?= $pausado($c) ? ' en-pausa' : '' ?>"><i style="width:<?= $pct($env, $total) ?>%"></i></div>
           <span class="muted small"><?= num($env) ?> enviados<?= (int)$c['pendientes'] ? ' · ' . num((int)$c['pendientes']) . ($pausado($c) ? ' en pausa' : ' en cola') : '' ?><?= (int)$c['omitidos'] ? ' · ' . num((int)$c['omitidos']) . ' omitidos' : '' ?></span>
           <?php else: ?><span class="muted small">—</span><?php endif; ?></td>
+      <td style="text-align:right"<?= $recien ? ' class="env-recien"' : '' ?>><?= num($muestra) ?>
+        <?php if ($recien): ?><br><span class="small env-ok" role="status">✔ Guardado</span><?php endif; ?>
+        <?php if ($aMano): ?><br><span class="muted small" title="La plataforma cuenta <?= num($env) ?>">a mano</span><?php endif; ?>
+        <?php if ($editaEnviados): ?><br><button type="button" class="btn-enlace small env-cambiar" aria-label="Cambiar los enviados de <?= e($c['nombre']) ?>"
+          data-enviados="<?= (int)$c['id'] ?>" data-nombre="<?= e($c['nombre']) ?>" data-mostrado="<?= $muestra ?>" data-sistema="<?= num($env) ?>"<?= $aMano ? ' data-amano' : '' ?>>✏️ Cambiar</button><?php endif; ?></td>
       <td style="text-align:right"><?= $env ? num((int)$c['entregados']) . '<br><span class="muted small">' . $pct((int)$c['entregados'], $env) . ' %</span>' : '—' ?></td>
       <td style="text-align:right"><?= $env ? num((int)$c['leidos']) . '<br><span class="muted small">' . $pct((int)$c['leidos'], $env) . ' %</span>' : '—' ?></td>
       <td style="text-align:right"><?= (int)$c['errores'] ? '<span style="color:var(--bad)">' . num((int)$c['errores']) . '</span>' : '0' ?></td>
@@ -110,9 +120,41 @@ $diasCola = $cupo['tope'] ? (int)ceil($cupo['pendientes'] / $cupo['tope']) : 0;
     <?php endforeach; ?>
   </table>
   </div>
-  <p class="muted small nota">Respuestas: mensajes que escribieron quienes recibieron el envío, en los 3 días siguientes. Se leen en el Resumen de WhatsApp.</p>
+  <p class="muted small nota"><b>Enviados:</b> los mensajes que salieron<?= $editaEnviados ? '; con «Cambiar» puedes escribir otra cifra' : '' ?>. <b>Entregados:</b> los que llegaron al celular.
+    <b>Respuestas:</b> mensajes que escribieron quienes recibieron el envío, en los 3 días siguientes. Se leen en el Resumen de WhatsApp.</p>
   <?php endif; ?>
 </section>
+
+<?php if ($editaEnviados && $campanas): ?>
+<dialog class="dlg" id="dlgEnviados" aria-labelledby="dlgEnviadosT">
+  <form method="post">
+    <?= \Core\Csrf::campo() ?><input type="hidden" name="mostrado"><input type="hidden" name="automatico">
+    <h3 id="dlgEnviadosT">Cambiar los enviados</h3>
+    <p class="small"><b data-nombre></b>: la plataforma cuenta <b data-sistema></b>.</p>
+    <label class="field"><span>Enviados que quieres mostrar</span><input class="env-numero" name="enviados" inputmode="numeric" maxlength="11" required autocomplete="off"
+      pattern="\d{1,9}|\d{1,3}([., ]\d{3}){1,2}" title="Escribe solo el número, por ejemplo 4738"></label>
+    <p class="muted small">El número que escribas queda fijo. Solo cambia esta columna: el avance y los porcentajes siguen con la cuenta de la plataforma.</p>
+    <div class="dlg-pie"><button type="button" class="btn btn-ghost env-auto" data-auto hidden>Volver al automático</button>
+      <button type="button" class="btn btn-ghost" data-cerrar>Cancelar</button><button class="btn btn-primary" type="submit">Guardar</button></div>
+  </form>
+</dialog>
+<script>
+(() => {
+  const RUTA = <?= json_encode(url('whatsapp/enviadoscampana/')) ?>, dlg = document.getElementById('dlgEnviados'), form = dlg.querySelector('form'), auto = dlg.querySelector('[data-auto]');
+  document.querySelectorAll('[data-enviados]').forEach(b => b.addEventListener('click', () => {
+    const d = b.dataset;
+    form.action = RUTA + d.enviados; form.mostrado.value = form.enviados.value = d.mostrado; form.automatico.value = '';
+    dlg.querySelector('[data-nombre]').textContent = d.nombre; dlg.querySelector('[data-sistema]').textContent = d.sistema;
+    auto.hidden = !('amano' in d);
+    dlg.showModal(); form.enviados.select();
+  }));
+  auto.addEventListener('click', () => { form.automatico.value = '1'; form.submit(); });
+  dlg.addEventListener('click', e => { if (e.target === dlg || e.target.closest('[data-cerrar]')) dlg.close(); });
+  // En el celular la tabla se desliza: al guardar, que se vea la cifra que se cambió
+  const recien = document.querySelector('.env-recien'); if (recien) recien.scrollIntoView({ block: 'nearest', inline: 'center' });
+})();
+</script>
+<?php endif; ?>
 
 <?php if ($conversaciones): ?>
 <section class="card" style="margin-top:16px">

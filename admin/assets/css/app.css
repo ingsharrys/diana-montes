@@ -490,6 +490,16 @@ a.org-kpi:hover{transform:translateY(-2px);box-shadow:0 10px 26px rgba(26,15,56,
 .envio-acciones form{margin:0}
 .envio-pausado{margin-top:7px;padding:6px 9px;border-radius:9px;background:#FFF8E6;border:1px solid #F3DFA8;line-height:1.5}
 .progreso.en-pausa i{background:#E0A92E}
+/* «Enviados» del envío: la cuenta de la plataforma o una cifra escrita a mano */
+.envios tr{scroll-margin-top:16px}
+@media (max-width:860px){.envios tr{scroll-margin-top:84px}}
+.envios .env-cambiar{padding:4px 0;white-space:nowrap}
+.env-ok{color:var(--ok);font-weight:700;white-space:nowrap}
+.env-recien{animation:env-recien 2.6s ease-out}
+@keyframes env-recien{0%,45%{background:#E3F5EA}100%{background:transparent}}
+.dlg .env-numero{font-size:22px;font-weight:700;font-variant-numeric:tabular-nums}
+.dlg .env-auto{margin-right:auto}
+@media (max-width:480px){.dlg .env-auto{order:1;flex:1 0 100%}}
 .mini-botones{display:flex;flex-wrap:wrap;gap:4px;margin-top:6px}
 .mini-botones span{border:1px solid var(--line);border-radius:99px;padding:2px 9px;font-size:12px;color:#027EB5}
 .boton-fila{display:grid;grid-template-columns:150px 1fr 1fr;gap:8px;margin-top:6px}

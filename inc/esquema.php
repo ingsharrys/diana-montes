@@ -373,6 +373,9 @@ function esquema_pasos(): array
         ['wa_campanas', 'pausada_at', 'ALTER TABLE wa_campanas ADD COLUMN pausada_at DATETIME NULL AFTER cancelada_at,
               ADD COLUMN pausa_motivo VARCHAR(255) NULL AFTER pausada_at, ADD COLUMN cambios MEDIUMTEXT NULL AFTER pausa_motivo',
             'pausar un envío masivo, cambiarle la plantilla y seguir'],
+        // Cifra de «Enviados» escrita a mano en la lista de envíos (NULL: la que cuenta la plataforma)
+        ['wa_campanas', 'enviados_manual', 'ALTER TABLE wa_campanas ADD COLUMN enviados_manual INT UNSIGNED NULL AFTER encolados',
+            'escribir a mano los enviados de un mensaje masivo'],
         ['wa_plantillas', 'motivo_rechazo', 'ALTER TABLE wa_plantillas ADD COLUMN motivo_rechazo VARCHAR(255) NULL', 'motivo de rechazo de las plantillas de WhatsApp'],
         ['wa_plantillas', 'extras', 'ALTER TABLE wa_plantillas ADD COLUMN extras TEXT NULL', 'encabezado, pie y botones de las plantillas de WhatsApp'],
         // Pruebas de plantillas: lo que Meta avisa después de aceptarlas (inc/whatsapp_pruebas.php)
