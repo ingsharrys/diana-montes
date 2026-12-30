@@ -565,7 +565,22 @@ function esquema_pasos(): array
             fn(PDO $db) => esquema_indice_unico($db, 'simpatizantes', 'documento'), fn(PDO $db) => esquema_aviso_duplicados($db, 'documento')],
         ['simpatizantes', null, 'ALTER TABLE simpatizantes ADD UNIQUE KEY uq_simp_telefono (telefono)', 'celular único (sin duplicados)',
             fn(PDO $db) => esquema_indice_unico($db, 'simpatizantes', 'telefono'), fn(PDO $db) => esquema_aviso_duplicados($db, 'telefono')],
+
+        // El historial es de las primeras tablas (latin1 en algunos servidores): ahí no caben → ni emojis (inc/auditoria.php)
+        ['auditoria', null, 'ALTER TABLE auditoria CONVERT TO CHARACTER SET utf8mb4', 'historial de cambios con todos los signos y emojis',
+            fn(PDO $db) => esquema_admite_emojis($db, 'auditoria', 'detalle')],
     ];
+}
+
+/** ¿La columna guarda cualquier signo o emoji (utf8mb4)? Si no existe, no hay nada que convertir. */
+function esquema_admite_emojis(PDO $db, string $tabla, string $columna): bool
+{
+    $st = $db->prepare(
+        'SELECT CHARACTER_SET_NAME FROM information_schema.COLUMNS
+         WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = :t AND COLUMN_NAME = :c'
+    );
+    $st->execute(['t' => $tabla, 'c' => $columna]);
+    return in_array($st->fetchColumn(), ['utf8mb4', null, false], true);
 }
 
 /** ¿La columna tiene un índice único propio (de una sola columna)? */
