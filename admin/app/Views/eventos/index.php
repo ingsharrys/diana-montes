@@ -15,7 +15,7 @@ $ocultos = function () use ($q, $estado, $listado): string {
          . '<input type="hidden" name="filtro_estado" value="' . e($estado) . '">'
          . '<input type="hidden" name="pagina" value="' . (int) $listado['pagina'] . '">';
 };
-$form = $editar ?: ($nuevo ? [] : null);
+$form = $edita ? ($editar ?: ($nuevo ? [] : null)) : null;
 if ($form !== null && $borrador && (int) ($borrador['id'] ?? 0) === (int) ($form['id'] ?? 0)) {
     $permitidos = ['titulo', 'categoria', 'descripcion', 'fecha_inicio', 'fecha_fin', 'lugar', 'direccion', 'mapa_url', 'estado'];
     $form = array_merge($form, array_intersect_key($borrador, array_flip($permitidos)));
@@ -34,7 +34,7 @@ $total = array_sum(array_map('intval', $conteo));
       <?= e($plural[$clave]) ?> (<?= num((int) ($conteo[$clave] ?? 0)) ?>)
     </a>
   <?php endforeach; ?>
-  <a class="btn btn-primary btn-mini" style="margin-left:auto" href="<?= e(url_con('eventos', ['nuevo' => 1])) ?>#formulario">+ Registrar encuentro</a>
+  <?php if ($edita): ?><a class="btn btn-primary btn-mini" style="margin-left:auto" href="<?= e(url_con('eventos', ['nuevo' => 1])) ?>#formulario">+ Registrar encuentro</a><?php endif; ?>
 </div>
 
 <form class="toolbar" method="get" action="<?= e(url('eventos')) ?>">
@@ -103,7 +103,7 @@ $total = array_sum(array_map('intval', $conteo));
   <p class="muted small" style="margin-bottom:10px">Los encuentros publicados aparecen en la web hasta que terminan; los anteriores permanecen en el historial administrativo.</p>
   <div class="tbl-wrap">
     <table class="cola">
-      <tr><th>Encuentro</th><th>Fecha y hora</th><th>Lugar</th><th>Estado</th><th style="min-width:250px">Acciones</th></tr>
+      <tr><th>Encuentro</th><th>Fecha y hora</th><th>Lugar</th><th>Estado</th><?php if ($edita): ?><th style="min-width:250px">Acciones</th><?php elseif ($inscripcionesListas): ?><th>Inscritos</th><?php endif; ?></tr>
       <?php if (!$listado['registros']): ?>
         <tr><td colspan="5" class="muted" style="text-align:center;padding:26px">No hay encuentros<?= $q !== '' ? ' que coincidan con la búsqueda' : '' ?>.</td></tr>
       <?php endif; ?>
@@ -127,8 +127,9 @@ $total = array_sum(array_map('intval', $conteo));
             <?php if ($mapaSeguro): ?><br><a href="<?= e($urlMapa) ?>" target="_blank" rel="noopener noreferrer">Ver mapa</a><?php endif; ?>
           </td>
           <td><span class="tag <?= $colorEstado[$ev['estado']] ?? 'tag-grey' ?> small"><?= e(Evento::ESTADOS[$ev['estado']] ?? $ev['estado']) ?></span></td>
+          <?php if ($edita || $inscripcionesListas): ?>
           <td><div style="display:flex;gap:6px;flex-wrap:wrap">
-            <?php foreach (['publicado' => 'Publicar', 'borrador' => 'A borrador', 'cancelado' => 'Cancelar'] as $clave => $texto):
+            <?php if ($edita): foreach (['publicado' => 'Publicar', 'borrador' => 'A borrador', 'cancelado' => 'Cancelar'] as $clave => $texto):
                 if ($ev['estado'] === $clave || ($clave === 'publicado' && $finalizado)) continue;
             ?>
               <form method="post" action="<?= e(url('eventos/estado')) ?>" <?= $clave === 'cancelado' ? 'onsubmit="return confirm(\'¿Cancelar este encuentro?\')"' : '' ?>>
@@ -137,20 +138,23 @@ $total = array_sum(array_map('intval', $conteo));
                 <input type="hidden" name="estado" value="<?= e($clave) ?>">
                 <button type="submit" class="btn <?= $clave === 'publicado' ? 'btn-primary' : 'btn-ghost' ?> btn-mini"><?= e($texto) ?></button>
               </form>
-            <?php endforeach; ?>
+            <?php endforeach; endif; ?>
             <?php if ($inscripcionesListas): ?>
               <a class="btn btn-ghost btn-mini"
                  href="<?= e($enlace(['asistentes' => (int) $ev['id']])) ?>#inscripciones">
                 Inscritos (<?= num((int) ($conteosInscripciones[(int) $ev['id']] ?? 0)) ?>)
               </a>
             <?php endif; ?>
+            <?php if ($edita): ?>
             <a class="btn btn-ghost btn-mini" href="<?= e($enlace(['editar' => (int) $ev['id']])) ?>#formulario">Editar</a>
             <form method="post" action="<?= e(url('eventos/eliminar')) ?>" onsubmit="return confirm('¿Eliminar definitivamente este encuentro?')">
               <?= \Core\Csrf::campo() ?><?= $ocultos() ?>
               <input type="hidden" name="id" value="<?= (int) $ev['id'] ?>">
               <button type="submit" class="btn btn-ghost btn-mini txt-peligro">Eliminar</button>
             </form>
+            <?php endif; ?>
           </div></td>
+          <?php endif; ?>
         </tr>
       <?php endforeach; ?>
     </table>
@@ -184,7 +188,7 @@ $total = array_sum(array_map('intval', $conteo));
     <a class="btn btn-ghost btn-mini" href="<?= e($enlace(['asistentes' => null, 'pagina_inscripciones' => null])) ?>">Cerrar inscritos</a>
   </div>
   <p class="muted small" style="margin-bottom:10px">"Registrado" significa que recibimos la solicitud.
-    Cambiar a "Confirmado" no envía correos ni mensajes automáticamente.
+    <?= $edita ? 'Cambiar a "Confirmado" no envía correos ni mensajes automáticamente.' : '' ?>
     Solo el equipo autorizado debe acceder a estos datos.</p>
   <?php
     $ocultosAsistencias = $ocultos() .
@@ -194,7 +198,7 @@ $total = array_sum(array_map('intval', $conteo));
   ?>
   <div class="tbl-wrap">
     <table class="cola">
-      <tr><th>Persona</th><th>Contacto</th><th>Registrado el</th><th>Autorización</th><th>Estado</th><th>Acciones</th></tr>
+      <tr><th>Persona</th><th>Contacto</th><th>Registrado el</th><th>Autorización</th><th>Estado</th><?php if ($edita): ?><th>Acciones</th><?php endif; ?></tr>
       <?php if (!$inscripciones['registros']): ?>
         <tr><td colspan="6" class="muted" style="text-align:center;padding:24px">No hay inscritos para este encuentro.</td></tr>
       <?php endif; ?>
@@ -210,6 +214,7 @@ $total = array_sum(array_map('intval', $conteo));
           <td><span class="tag <?= $colorInscripcion[$ins['estado']] ?? 'tag-grey' ?> small">
             <?= e(\Models\InscripcionEvento::ESTADOS[$ins['estado']] ?? $ins['estado']) ?>
           </span></td>
+          <?php if ($edita): ?>
           <td><div style="display:flex;gap:6px;flex-wrap:wrap">
             <?php foreach (\Models\InscripcionEvento::ESTADOS as $clave => $texto):
                 if ($ins['estado'] === $clave) continue; ?>
@@ -229,6 +234,7 @@ $total = array_sum(array_map('intval', $conteo));
               <button type="submit" class="btn btn-ghost btn-mini txt-peligro">Eliminar</button>
             </form>
           </div></td>
+          <?php endif; ?>
         </tr>
       <?php endforeach; ?>
     </table>

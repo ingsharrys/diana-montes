@@ -46,7 +46,7 @@ $minutos = $ultima ? (int)$cron[0]['hace_min'] : null;
       <td class="small"><?= $p['plantilla'] ? '<code>' . e($p['plantilla']) . '</code>' : '<span class="muted">—</span>' ?></td>
       <td><?php if ($p['listo']): ?><span class="tag tag-green small">✅ Listo</span>
           <?php else: ?><span class="tag tag-red small">⚠ <?= e($p['falta']) ?></span>
-            <br><a class="small" href="<?= e($p['fecha_especial_id'] ? url_con('fechas', ['editar' => (int)$p['fecha_especial_id']]) . '#formulario' : url('whatsapp/ocasiones')) ?>">Arreglar</a><?php endif; ?>
+            <?php if ($edita): ?><br><a class="small" href="<?= e($p['fecha_especial_id'] ? url_con('fechas', ['editar' => (int)$p['fecha_especial_id']]) . '#formulario' : url('whatsapp/ocasiones')) ?>">Arreglar</a><?php endif; ?><?php endif; ?>
           <?php if ($p['choque']): ?><br><span class="tag tag-gold small" title="Deja activo solo uno de los dos saludos">⚠ Coincide con «<?= e(implode('», «', $p['choque'])) ?>»: recibirían dos mensajes</span><?php endif; ?></td>
     </tr>
     <?php $diaAnt = $dia; endforeach; ?>

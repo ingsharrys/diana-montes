@@ -15,7 +15,7 @@ $ocultos = function () use ($q, $estado, $tema, $listado): string {
          . '<input type="hidden" name="pagina" value="' . (int) $listado['pagina'] . '">';
 };
 
-$form = $editar ?: ($nuevo ? [] : null);
+$form = $edita ? ($editar ?: ($nuevo ? [] : null)) : null;
 if ($form !== null && $borrador && (int) ($borrador['id'] ?? 0) === (int) ($form['id'] ?? 0)) {
     $form = array_merge($form, array_intersect_key($borrador,
         array_flip(['titulo', 'tema', 'plataforma', 'fuente', 'formato', 'orden', 'estado'])));
@@ -41,8 +41,8 @@ $posterUrl = static function (?string $path) use ($raizPublica): ?string {
       <?= $k === 'borrador' ? 'Borradores' : 'Publicados' ?> (<?= num((int) ($conteo[$k] ?? 0)) ?>)
     </a>
   <?php endforeach; ?>
-  <a class="btn btn-primary btn-mini" style="margin-left:auto"
-     href="<?= e(url_con('videos', ['nuevo' => 1])) ?>#formulario">+ Registrar video</a>
+  <?php if ($edita): ?><a class="btn btn-primary btn-mini" style="margin-left:auto"
+     href="<?= e(url_con('videos', ['nuevo' => 1])) ?>#formulario">+ Registrar video</a><?php endif; ?>
 </div>
 
 <form class="toolbar" method="get" action="<?= e(url('videos')) ?>">
@@ -168,7 +168,7 @@ $posterUrl = static function (?string $path) use ($raizPublica): ?string {
   <p class="muted small" style="margin-bottom:10px">Solo los videos <b>publicados</b> aparecen en «¿Por qué hago las cosas?»; la orientación controla el modal vertical u horizontal.</p>
   <div class="tbl-wrap">
     <table class="cola">
-      <tr><th>Video</th><th>Tema y plataforma</th><th>Orden</th><th>Estado</th><th style="min-width:220px">Acciones</th></tr>
+      <tr><th>Video</th><th>Tema y plataforma</th><th>Orden</th><th>Estado</th><?php if ($edita): ?><th style="min-width:220px">Acciones</th><?php endif; ?></tr>
       <?php if (!$listado['registros']): ?>
         <tr><td colspan="5" class="muted" style="text-align:center;padding:26px">No hay videos<?= $q !== '' ? ' que coincidan con la búsqueda' : '' ?>.</td></tr>
       <?php endif; ?>
@@ -193,6 +193,7 @@ $posterUrl = static function (?string $path) use ($raizPublica): ?string {
           </td>
           <td><?= (int) $video['orden'] ?></td>
           <td><span class="tag <?= $colorEstado[$video['estado']] ?? 'tag-grey' ?> small"><?= e(Video::ESTADOS[$video['estado']] ?? $video['estado']) ?></span></td>
+          <?php if ($edita): ?>
           <td><div style="display:flex;flex-wrap:wrap;gap:6px">
             <form method="post" action="<?= e(url('videos/estado')) ?>">
               <?= \Core\Csrf::campo() ?><?= $ocultos() ?>
@@ -210,6 +211,7 @@ $posterUrl = static function (?string $path) use ($raizPublica): ?string {
               <button class="btn btn-ghost btn-mini txt-peligro" type="submit">Eliminar</button>
             </form>
           </div></td>
+          <?php endif; ?>
         </tr>
       <?php endforeach; ?>
     </table>

@@ -21,6 +21,7 @@ class UsuariosController extends Controller
         $this->vista('usuarios/index', [
             'titulo' => 'Equipo de campaña',
             'lista'  => (new Usuario())->listar(),
+            'conSoloVer' => (new Usuario())->conSoloVer(),
         ]);
     }
 
@@ -105,6 +106,26 @@ class UsuariosController extends Controller
         $modelo->cambiarEstado((int)$id, $nuevo);
         Auditoria::registrar($nuevo ? 'usuario_activado' : 'usuario_desactivado', $u['nombre']);
         Session::flash('ok', $u['nombre'] . ($nuevo ? ' fue activado.' : ' fue desactivado: ya no puede ingresar ni recibir registros.'));
+        $this->redirigir('usuarios');
+    }
+
+    /** «Solo ver»: la persona entra y mira todo lo de su rol, pero no cambia nada. Se quita desde el mismo sitio. */
+    public function solover(string $id = '0'): void
+    {
+        Auth::requerirRol('direccion');
+        if (!$this->esPost()) $this->redirigir('usuarios');
+        $this->validarCsrf();
+
+        $modelo = new Usuario();
+        if (!$modelo->conSoloVer()) { Session::flash('error', 'Primero pulsa «Actualizar plataforma» en la Vista rápida.'); $this->redirigir('usuarios'); }
+        $u = $modelo->porId((int)$id);
+        // Nadie se lo pone a sí mismo: así siempre queda una cuenta de la dirección que puede cambiar cosas
+        if (!$u || (int)$u['id'] === Auth::id()) { Session::flash('error', 'Acción no permitida.'); $this->redirigir('usuarios'); }
+
+        $solo = ($_POST['solo'] ?? '') === '1' ? 1 : 0;
+        $modelo->cambiarSoloVer((int)$id, $solo);
+        Auditoria::registrar($solo ? 'usuario_solo_ver' : 'usuario_puede_cambiar', $u['nombre']);
+        Session::flash('ok', $u['nombre'] . ($solo ? ' quedó en «solo ver»: entra y mira todo, pero no puede cambiar nada.' : ' ya puede hacer cambios otra vez.'));
         $this->redirigir('usuarios');
     }
 

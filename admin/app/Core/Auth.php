@@ -31,6 +31,30 @@ class Auth
         return $u !== null && in_array($u['rol'], $roles, true);
     }
 
+    /**
+     * ¿Es una cuenta de «solo ver»? Mira todo lo de su rol, pero no cambia nada.
+     * Se lee de la base en cada petición: al ponerlo o quitarlo vale de inmediato,
+     * sin que la persona vuelva a entrar. Hasta «Actualizar plataforma» nadie lo es.
+     */
+    public static function soloVer(): bool
+    {
+        static $cuentas = [];
+        $id = self::id();
+        if ($id === null) return false;
+        if (!isset($cuentas[$id])) {
+            $st = Database::conexion()->prepare('SELECT * FROM usuarios WHERE id = :id');
+            $st->execute(['id' => $id]);
+            $cuentas[$id] = !empty($st->fetch()['solo_ver']);
+        }
+        return $cuentas[$id];
+    }
+
+    /** ¿Puede cambiar cosas? Con roles, además debe tener alguno de ellos. */
+    public static function puedeEditar(string ...$roles): bool
+    {
+        return (!$roles || self::tieneRol(...$roles)) && !self::soloVer();
+    }
+
     /** Corta la petición si no hay sesión iniciada. */
     public static function requerir(): void
     {

@@ -569,6 +569,9 @@ function esquema_pasos(): array
         // El historial es de las primeras tablas (latin1 en algunos servidores): ahí no caben → ni emojis (inc/auditoria.php)
         ['auditoria', null, 'ALTER TABLE auditoria CONVERT TO CHARACTER SET utf8mb4', 'historial de cambios con todos los signos y emojis',
             fn(PDO $db) => esquema_admite_emojis($db, 'auditoria', 'detalle')],
+
+        // Cuenta de «solo ver»: entra con su rol y mira todo, sin poder cambiar nada (admin/app/Core/Auth.php)
+        ['usuarios', 'solo_ver', 'ALTER TABLE usuarios ADD COLUMN solo_ver TINYINT(1) NOT NULL DEFAULT 0', 'cuentas de «solo ver»'],
     ];
 }
 

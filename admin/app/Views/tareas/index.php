@@ -10,7 +10,7 @@
     <a class="btn <?= $estado === $k ? 'btn-primary' : 'btn-ghost' ?> btn-mini" href="<?= url('tareas') . (defined('USE_REWRITE') && USE_REWRITE === false ? '&' : '?') ?>estado=<?= $k ?>"><?= $txt ?></a>
   <?php endforeach; ?>
   <span class="spacer"></span>
-  <a class="btn btn-gold" href="<?= url('tareas/crear') ?>">＋ Nueva tarea</a>
+  <?php if ($edita): ?><a class="btn btn-gold" href="<?= url('tareas/crear') ?>">＋ Nueva tarea</a><?php endif; ?>
 </div>
 
 <section class="card">
@@ -20,7 +20,7 @@
   <table>
     <tr><th>Tarea</th><th>Fecha</th><th>Creada por</th><th style="text-align:right">Asignadas</th><th style="text-align:right">Aceptadas</th><th style="text-align:right">Por validar</th><th style="text-align:right">Validadas</th><th style="text-align:right">Resultado</th><th></th></tr>
     <?php if (!$tareas): ?>
-      <tr><td colspan="9" class="muted" style="text-align:center;padding:26px">No hay tareas aquí. <a href="<?= url('tareas/crear') ?>">Crea la primera</a>: una reunión, un puerta a puerta o una jornada de llamadas.</td></tr>
+      <tr><td colspan="9" class="muted" style="text-align:center;padding:26px">No hay tareas aquí.<?php if ($edita): ?> <a href="<?= url('tareas/crear') ?>">Crea la primera</a>: una reunión, un puerta a puerta o una jornada de llamadas.<?php endif; ?></td></tr>
     <?php endif; ?>
     <?php foreach ($tareas as $t): $tipo = TAREA_TIPOS[$t['tipo']] ?? TAREA_TIPOS['otra']; ?>
     <tr>

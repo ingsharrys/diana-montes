@@ -17,7 +17,7 @@ $urlSinPuesto = url('simpatizantes/verificar') . ((defined('USE_REWRITE') && USE
       <div class="progreso"><i style="width:<?= round($avanceTotal, 1) ?>%"></i></div>
       <p class="muted small"><?= porc($avanceTotal) ?> de los votos necesarios · faltan <b><?= num(max(0, $metaVotos - $totales['seguros'])) ?></b></p>
     <?php elseif (!$soloLider): ?>
-      <p class="muted small">Define abajo cuántos votos se necesitan para ganar.</p>
+      <p class="muted small">Falta definir cuántos votos se necesitan para ganar.</p>
     <?php endif; ?>
     <p class="muted small nota">Voto seguro = compromiso "Voto seguro", "Voluntario" o "Testigo", confirmado por el equipo.</p>
   </section>
@@ -27,7 +27,7 @@ $urlSinPuesto = url('simpatizantes/verificar') . ((defined('USE_REWRITE') && USE
     <p class="hero-num" style="margin:6px 0 2px;text-align:left"><?= num($totales['registrados']) ?></p>
     <p class="muted small">simpatizantes<?= $potencialTotal ? ' · ' . porc($totales['registrados'] * 100 / $potencialTotal) . ' de los ' . num($potencialTotal) . ' habilitados registrados en los puestos' : '' ?></p>
     <?php if ($totales['sin_puesto']): ?>
-      <p class="nota"><a href="<?= e($urlSinPuesto) ?>">⚠ <?= num($totales['sin_puesto']) ?> sin puesto de votación → completar</a></p>
+      <p class="nota"><a href="<?= e($urlSinPuesto) ?>">⚠ <?= num($totales['sin_puesto']) ?> sin puesto de votación → <?= $edita ? 'completar' : 'ver quiénes son' ?></a></p>
     <?php endif; ?>
   </section>
 
@@ -57,7 +57,7 @@ $urlSinPuesto = url('simpatizantes/verificar') . ((defined('USE_REWRITE') && USE
       Cárgalo con el dato de la Registraduría (potencial electoral por puesto) para repartir bien la meta.</p>
   <?php endif; ?>
   <?php if (!$puestos): ?>
-    <p class="muted vacio">No hay puestos de votación. Créalos en Catálogos.</p>
+    <p class="muted vacio">No hay puestos de votación.<?= $edita ? ' Créalos en Catálogos.' : '' ?></p>
   <?php else: ?>
   <div class="tbl-wrap">
   <table class="cola terr">

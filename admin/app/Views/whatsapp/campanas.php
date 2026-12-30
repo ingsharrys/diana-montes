@@ -27,22 +27,25 @@ $confirmaReanudar = function (array $c): string {
 };
 $pct = fn($a, $b) => $b ? round($a * 100 / $b) : 0;
 $diasCola = $cupo['tope'] ? (int)ceil($cupo['pendientes'] / $cupo['tope']) : 0;
-$editaEnviados = $esDireccion && $enviadosListo;   // «Enviados» se puede escribir a mano
+$editaEnviados = $edita && $enviadosListo;   // «Enviados» se puede escribir a mano
 ?>
 
 <div class="grid g4" style="margin-top:14px">
   <section class="card kpi"><span class="lbl">Tope diario de envíos</span><div class="kpi-num"><?= num($cupo['tope']) ?></div>
-    <span class="muted small"><?= $esDireccion ? '<a href="' . url('whatsapp/configuracion') . '#ritmo">Cambiar el ritmo de envío</a>' : 'Lo fija la dirección' ?></span></section>
+    <span class="muted small"><?= $edita ? '<a href="' . url('whatsapp/configuracion') . '#ritmo">Cambiar el ritmo de envío</a>' : ($esDireccion ? 'Mensajes al día como máximo' : 'Lo fija la dirección') ?></span></section>
   <section class="card kpi green"><span class="lbl">Enviados hoy</span><div class="kpi-num"><?= num($cupo['enviados_hoy']) ?></div>
     <span class="muted small">Quedan <?= num($cupo['disponible']) ?> por hoy</span></section>
   <section class="card kpi gold"><span class="lbl">En cola</span><div class="kpi-num"><?= num($cupo['pendientes']) ?></div>
     <span class="muted small"><?= $cupo['pendientes'] ? ($diasCola > 1 ? "Unos $diasCola días al ritmo actual" : 'Salen hoy') : 'Nada por salir' ?><?= $cupo['en_pausa'] ? ' · ' . num($cupo['en_pausa']) . ' en pausa' : '' ?></span></section>
+  <?php if ($edita): ?>
   <section class="card" style="display:flex;flex-direction:column;justify-content:center;gap:8px">
-    <?php if ($esDireccion): ?>
-      <a class="btn btn-primary" href="<?= url('whatsapp/nuevacampana') ?>">📣 Nuevo envío masivo</a>
-    <?php endif; ?>
+    <a class="btn btn-primary" href="<?= url('whatsapp/nuevacampana') ?>">📣 Nuevo envío masivo</a>
     <span class="muted small">A la red, a los contactos subidos o a los dos, con filtros por barrio, líder, edad y más.</span>
   </section>
+  <?php else: $sinTerminar = count(array_filter($campanas, $activo)); ?>
+  <section class="card kpi violet"><span class="lbl">Envíos masivos</span><div class="kpi-num"><?= num(count($campanas)) ?></div>
+    <span class="muted small"><?= !$campanas ? 'Aún no hay ninguno' : ($sinTerminar ? num($sinTerminar) . ' sin terminar' : 'Todos terminados') ?></span></section>
+  <?php endif; ?>
 </div>
 
 <p class="aviso-legal" style="margin-top:14px">⚖️ <b>De la red solo reciben quienes aceptaron el tratamiento de datos y no se han dado de baja.</b> A los contactos subidos
@@ -54,16 +57,16 @@ $editaEnviados = $esDireccion && $enviadosListo;   // «Enviados» se puede escr
 <section class="card" style="margin-top:16px">
   <h3>Envíos <span class="tag tag-grey small"><?= num(count($campanas)) ?></span></h3>
   <?php if (!$campanas): ?>
-    <p class="muted vacio">Aún no hay envíos masivos. <?= $esDireccion ? 'Crea el primero con el botón de arriba.' : '' ?></p>
+    <p class="muted vacio">Aún no hay envíos masivos. <?= $edita ? 'Crea el primero con el botón de arriba.' : '' ?></p>
   <?php else: ?>
-  <?php if ($esDireccion && $pausaLista): ?>
+  <?php if ($edita && $pausaLista): ?>
   <p class="muted small nota" style="margin:4px 0 10px">Mientras un envío está saliendo o programado, debajo de su nombre aparecen los botones para <b>pausarlo</b>, <b>cambiarle la plantilla</b> y <b>reanudarlo</b>.
     Quien ya lo recibió no lo recibe otra vez.</p>
-  <?php elseif ($esDireccion): ?>
+  <?php elseif ($edita): ?>
   <p class="nota-base small" style="margin:4px 0 10px">⏸ Ya puedes pausar un envío, cambiarle la plantilla y seguir con los que faltan. Para activarlo, pulsa <b>«Actualizar plataforma»</b> en la
     <a href="<?= url('dashboard') ?>">Vista rápida</a>.</p>
   <?php endif; ?>
-  <?php if ($esDireccion && !$enviadosListo): ?>
+  <?php if ($edita && !$enviadosListo): ?>
   <p class="nota-base small" style="margin:4px 0 10px">✏️ Para poder escribir a mano los <b>Enviados</b>, pulsa <b>«Actualizar plataforma»</b> en la <a href="<?= url('dashboard') ?>">Vista rápida</a>.</p>
   <?php endif; ?>
   <div class="tbl-wrap">
@@ -81,7 +84,7 @@ $editaEnviados = $esDireccion && $enviadosListo;   // «Enviados» se puede escr
         <?php endforeach; ?>
         <?php if ($c['texto']): ?><details class="small"><summary>Ver el mensaje</summary><p style="white-space:pre-line;margin:6px 0"><?= e($c['texto']) ?></p></details><?php endif; ?>
         <?php if ($pausado($c) && $c['pausa_motivo']): ?><div class="envio-pausado small">⚠ Se pausó solo: <?= e($c['pausa_motivo']) ?></div><?php endif; ?>
-        <?php if ($esDireccion && $activo($c)): ?>
+        <?php if ($edita && $activo($c)): ?>
         <div class="envio-acciones">
           <?php if ($pausaLista):
             // Si se pausó solo por su plantilla, lo primero es cambiarla (y sin plantilla no se puede reanudar)
@@ -120,7 +123,7 @@ $editaEnviados = $esDireccion && $enviadosListo;   // «Enviados» se puede escr
     <?php endforeach; ?>
   </table>
   </div>
-  <p class="muted small nota"><b>Enviados:</b> los mensajes que salieron<?= $editaEnviados ? '; con «Cambiar» puedes escribir otra cifra' : '' ?>. <b>Entregados:</b> los que llegaron al celular.
+  <p class="muted small nota"><b>Enviados:</b> los mensajes que salieron<?= $editaEnviados ? '; con «Cambiar» puedes escribir otra cifra' : (array_filter(array_column($campanas, 'enviados_manual'), 'is_numeric') ? '; donde dice «a mano», es la cifra que escribió la dirección' : '') ?>. <b>Entregados:</b> los que llegaron al celular.
     <b>Respuestas:</b> mensajes que escribieron quienes recibieron el envío, en los 3 días siguientes. Se leen en el Resumen de WhatsApp.</p>
   <?php endif; ?>
 </section>
@@ -161,7 +164,7 @@ $editaEnviados = $esDireccion && $enviadosListo;   // «Enviados» se puede escr
   <h3>Conversemos: respuestas al "¿Conversamos?" <span class="tag tag-grey small"><?= num(count($conversaciones)) ?></span></h3>
   <p class="muted small" style="margin-bottom:10px;line-height:1.6">Quienes tocaron <b>Sí</b> recibieron solos su enlace al chat de datos; quienes tocaron <b>No</b>, un agradecimiento.
     Los datos que confirman en el chat se guardan de una vez en su registro.
-    <?php if ($esDireccion): ?><a href="<?= url('whatsapp/chat') ?>">✏️ Cambiar lo que dice Diana en el chat</a><?php endif; ?></p>
+    <?php if ($edita): ?><a href="<?= url('whatsapp/chat') ?>">✏️ Cambiar lo que dice Diana en el chat</a><?php endif; ?></p>
   <div class="tbl-wrap">
   <table class="cola">
     <tr><th>Persona</th><th>Respondió</th><th>Enlace</th><th>Datos que confirmó</th><th>Qué sueña para Garzón</th></tr>

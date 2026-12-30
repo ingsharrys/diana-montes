@@ -19,8 +19,8 @@ $vistas = [
     ''          => ['Todos', $b['total'], 'Todas las personas de esta base. Cada celular está una sola vez.'],
     'funciona'  => ['✓ Funcionan', $b['funciona'], 'Ya les llegó un mensaje de la campaña o respondieron.'],
     'comprobar' => ['? Por comprobar', $b['comprobar'], 'Están bien escritos. WhatsApp solo deja saber si un número recibe mensajes cuando se le envía uno.'],
-    'error'     => ['✕ Con error', $b['con_error'], 'WhatsApp avisó que no pudo entregarles el mensaje, o el número parece inventado. Corrígelos o depúralos.'],
-    'depurados' => ['Depurados', $b['depurados'], 'No cuentan en la base ni reciben mensajes. Si alguno sí sirve, restáuralo.'],
+    'error'     => ['✕ Con error', $b['con_error'], 'WhatsApp avisó que no pudo entregarles el mensaje, o el número parece inventado.' . ($edita ? ' Corrígelos o depúralos.' : '')],
+    'depurados' => ['Depurados', $b['depurados'], 'No cuentan en la base ni reciben mensajes.' . ($edita ? ' Si alguno sí sirve, restáuralo.' : '')],
     'fuera'     => ['No entraron', $fuera, 'Filas de tus archivos que no entraron como contacto nuevo, y por qué.'],
 ];
 $motivoDepurado = ['error' => ['No recibe WhatsApp', 'tag-red'], 'inventado' => ['Parece inventado', 'tag-red'], 'manual' => ['Lo quitó el equipo', 'tag-grey']];
@@ -36,7 +36,7 @@ $motivoDepurado = ['error' => ['No recibe WhatsApp', 'tag-red'], 'inventado' => 
     </div>
     <?php if ($esDireccion): ?>
     <div class="base-acciones">
-      <button type="button" class="btn btn-ghost btn-mini" data-abrir="dlgNombre">Cambiar nombre</button>
+      <?php if ($edita): ?><button type="button" class="btn btn-ghost btn-mini" data-abrir="dlgNombre">Cambiar nombre</button><?php endif; ?>
       <?php if ($b['total']): ?><a class="btn btn-ghost btn-mini" href="<?= e(url_con('whatsapp/basecsv', ['b' => $nombre])) ?>">Descargar para Excel</a><?php endif; ?>
     </div>
     <?php endif; ?>
@@ -48,7 +48,7 @@ $motivoDepurado = ['error' => ['No recibe WhatsApp', 'tag-red'], 'inventado' => 
       $b['no_quieren'] ? $personas($b['no_quieren']) . ($b['no_quieren'] === 1 ? ' pidió no recibir mensajes: no se le escribe' : ' pidieron no recibir mensajes: no se les escribe') . ', aunque la base se una con otra.' : '',
   ])) ?></p>
   <?php endif; ?>
-  <?php if ($esDireccion && $b['total']): ?>
+  <?php if ($edita && $b['total']): ?>
   <div class="base-escribir">
     <?php if ($b['por_invitar']): ?><a class="btn btn-primary" href="<?= e(url_con('whatsapp/contactos', ['base' => $nombre])) ?>#invitar"><?= $b['por_invitar'] === 1 ? 'Invitar a quien falta' : 'Invitar a los ' . num($b['por_invitar']) . ' que faltan' ?></a><?php endif; ?>
     <a class="btn btn-ghost" href="<?= e(url_con('whatsapp/nuevacampana', ['lista' => $nombre])) ?>">Enviar un mensaje masivo a esta base</a>
@@ -56,7 +56,7 @@ $motivoDepurado = ['error' => ['No recibe WhatsApp', 'tag-red'], 'inventado' => 
   <?php endif; ?>
 </section>
 
-<?php if ($esDireccion && $b['con_error']): ?>
+<?php if ($edita && $b['con_error']): ?>
 <section class="card base-depurar">
   <h3>✕ <?= $b['con_error'] === 1 ? '1 número con error' : num($b['con_error']) . ' números con error' ?></h3>
   <form method="post" action="<?= $accion('depurarbase') ?>" id="formDepurar">
@@ -78,7 +78,7 @@ $motivoDepurado = ['error' => ['No recibe WhatsApp', 'tag-red'], 'inventado' => 
 </section>
 <?php endif; ?>
 
-<?php if ($esDireccion && $b['reintentar']): ?>
+<?php if ($edita && $b['reintentar']): ?>
 <section class="card base-reintentar">
   <h3><?= $b['reintentar'] === 1 ? 'A 1 persona no le llegó, y no fue por su número' : 'A ' . num($b['reintentar']) . ' personas no les llegó, y no fue por su número' ?></h3>
   <p class="small">Meta lo frenó por otra razón: el límite de mensajes de publicidad por persona, la plantilla o la cuenta. Déjalas otra vez «por invitar» cuando lo hayas resuelto; si fue el límite por persona, espera al menos un día.</p>
@@ -116,7 +116,7 @@ $motivoDepurado = ['error' => ['No recibe WhatsApp', 'tag-red'], 'inventado' => 
     <?php if ($esDireccion): ?>
     <div class="base-acciones">
       <?php if ($filtro !== '' && $lista['total']): ?><a class="btn btn-ghost btn-mini" href="<?= e(url_con('whatsapp/basecsv', ['b' => $nombre, 'f' => $filtro, 'm' => $motivo, 'q' => $q])) ?>">Descargar estos <?= num($lista['total']) ?></a><?php endif; ?>
-      <?php if ($filtro === 'depurados' && $b['depurados']): ?>
+      <?php if ($edita && $filtro === 'depurados' && $b['depurados']): ?>
       <form method="post" action="<?= $accion('restaurarbase') ?>" data-confirma="¿Devolver a la base <?= $b['depurados'] === 1 ? 'el número depurado' : 'los ' . num($b['depurados']) . ' depurados' ?>?"><?= \Core\Csrf::campo() ?><input type="hidden" name="b" value="<?= e($nombre) ?>">
         <button class="btn btn-ghost btn-mini" type="submit">Restaurar todos</button></form>
       <?php endif; ?>
@@ -124,15 +124,15 @@ $motivoDepurado = ['error' => ['No recibe WhatsApp', 'tag-red'], 'inventado' => 
     <?php endif; ?>
   </div>
 
-  <?php if ($esDireccion): ?><form method="post" id="formFila"><?= $volver ?></form><?php endif; ?>
+  <?php if ($edita): ?><form method="post" id="formFila"><?= $volver ?></form><?php endif; ?>
 
   <?php if (!$filas): ?>
-  <p class="base-vacia"><?= $q !== '' ? 'Nadie coincide con «' . e($q) . '» en esta vista.' : ($filtro === '' ? ($b['depurados'] ? 'No queda nadie en esta base: todos están en «Depurados».' : 'De estos archivos no entró nadie nuevo: en «No entraron» ves dónde está cada persona.') : ($filtro === 'error' ? '✓ Ningún número con error.' : ($filtro === 'funciona' ? 'Todavía no hay mensajes entregados en esta base. Escríbeles y aquí verás los números que funcionan.' : 'No hay nadie en esta vista.'))) ?></p>
+  <p class="base-vacia"><?= $q !== '' ? 'Nadie coincide con «' . e($q) . '» en esta vista.' : ($filtro === '' ? ($b['depurados'] ? 'No queda nadie en esta base: todos están en «Depurados».' : 'De estos archivos no entró nadie nuevo: en «No entraron» ves dónde está cada persona.') : ($filtro === 'error' ? '✓ Ningún número con error.' : ($filtro === 'funciona' ? 'Todavía no hay mensajes entregados en esta base.' . ($edita ? ' Escríbeles y aquí verás los números que funcionan.' : '') : 'No hay nadie en esta vista.'))) ?></p>
 
   <?php elseif ($filtro === 'fuera'): ?>
   <div class="tbl-wrap">
   <table class="cola tabla-base">
-    <thead><tr><th>Nombre</th><th>Celular en el archivo</th><th>Por qué no entró</th><th>Archivo</th><?= $esDireccion ? '<th></th>' : '' ?></tr></thead>
+    <thead><tr><th>Nombre</th><th>Celular en el archivo</th><th>Por qué no entró</th><th>Archivo</th><?= $edita ? '<th></th>' : '' ?></tr></thead>
     <tbody>
     <?php foreach ($filas as $f): $seCorrige = WA_FUERA[$f['motivo']][1] ?? false; ?>
     <tr>
@@ -140,7 +140,7 @@ $motivoDepurado = ['error' => ['No recibe WhatsApp', 'tag-red'], 'inventado' => 
       <td data-col="Celular en el archivo" class="num-tel"><?= $tel($f['telefono']) !== '' ? e($tel($f['telefono'])) : '<span class="muted">—</span>' ?></td>
       <td data-col="Por qué no entró"><?= e($f['porque']) ?></td>
       <td data-col="Archivo" class="small muted"><?= e((string)$f['archivo']) ?></td>
-      <?php if ($esDireccion): ?>
+      <?php if ($edita): ?>
       <td class="base-botones"><?php if ($seCorrige): ?>
         <button type="button" class="btn btn-ghost btn-mini" data-corregir="filafuera/<?= (int)$f['id'] ?>" data-nombre="<?= e((string)$f['nombre']) ?>" data-telefono="<?= e((string)$f['telefono']) ?>" data-nota="<?= e($f['porque']) ?>">Corregir y agregar</button>
         <button class="btn-enlace small" type="submit" form="formFila" formaction="<?= $accion('filafuera/' . (int)$f['id']) ?>" name="que" value="descartar">Descartar</button><?php endif; ?></td>
@@ -154,7 +154,7 @@ $motivoDepurado = ['error' => ['No recibe WhatsApp', 'tag-red'], 'inventado' => 
   <?php else: ?>
   <div class="tbl-wrap">
   <table class="cola tabla-base">
-    <thead><tr><th>Contacto</th><th><?= $filtro === 'depurados' ? 'Por qué se depuró' : 'Su número' ?></th><th>Invitación</th><th>Barrio o vereda</th><?= $unida ? '<th>Vino de</th>' : '' ?><?= $esDireccion ? '<th></th>' : '' ?></tr></thead>
+    <thead><tr><th>Contacto</th><th><?= $filtro === 'depurados' ? 'Por qué se depuró' : 'Su número' ?></th><th>Invitación</th><th>Barrio o vereda</th><?= $unida ? '<th>Vino de</th>' : '' ?><?= $edita ? '<th></th>' : '' ?></tr></thead>
     <tbody>
     <?php foreach ($filas as $c): [$situacion, $color] = wa_contacto_situacion($c); [$etiqueta, $tono, $explica] = $filtro === 'depurados' ? [...($motivoDepurado[$c['depurado_motivo']] ?? ['Depurado', 'tag-grey']), ''] : WA_NUMEROS[$c['numero']]; ?>
     <tr>
@@ -163,7 +163,7 @@ $motivoDepurado = ['error' => ['No recibe WhatsApp', 'tag-red'], 'inventado' => 
       <td data-col="Invitación"><?php if (mb_strlen($situacion) > 32): ?><span class="small"><?= e($situacion) ?></span><?php else: ?><span class="tag <?= $color ?>"><?= e($situacion) ?></span><?php endif; ?></td>
       <td data-col="Barrio o vereda" class="small"><?= e($c['zona_nombre'] ?: ($c['ubicacion'] ?: '—')) ?></td>
       <?php if ($unida): ?><td data-col="Vino de" class="small muted"><?= e($c['lista_origen'] ?: $nombre) ?></td><?php endif; ?>
-      <?php if ($esDireccion): ?>
+      <?php if ($edita): ?>
       <td class="base-botones">
         <?php if ($filtro === 'depurados'): ?><button class="btn btn-ghost btn-mini" type="submit" form="formFila" formaction="<?= $accion('contactobase/' . (int)$c['id']) ?>" name="que" value="restaurar">Restaurar</button><?php endif; ?>
         <button type="button" class="btn btn-ghost btn-mini" data-corregir="contactobase/<?= (int)$c['id'] ?>" data-nombre="<?= e($c['nombre']) ?>" data-telefono="<?= e($c['telefono']) ?>">Corregir</button>
@@ -192,7 +192,7 @@ $motivoDepurado = ['error' => ['No recibe WhatsApp', 'tag-red'], 'inventado' => 
   <ul class="base-origenes">
     <?php foreach ($b['origenes'] as $o => $n): ?><li><b><?= e((string)$o) ?></b> <span class="muted"><?= $nContactos($n) ?></span></li><?php endforeach; ?>
   </ul>
-  <?php if ($esDireccion): ?>
+  <?php if ($edita): ?>
   <form method="post" action="<?= $accion('separarbase') ?>" data-confirma="¿Separar esta base? Cada contacto vuelve a la base de donde vino. Los que agregaste después de unirlas se quedan aquí.">
     <?= $volver ?><button class="btn btn-ghost btn-mini" type="submit">Volver a separarlas</button></form>
   <?php endif; ?>
@@ -207,7 +207,7 @@ $motivoDepurado = ['error' => ['No recibe WhatsApp', 'tag-red'], 'inventado' => 
     <li>
       <div><b><?= e((string)$g['archivo'] ?: 'Archivo sin nombre') ?></b> <span class="muted small"><?= e(fecha_co($g['created_at'])) ?><?= $g['usuario'] ? ' · ' . e($g['usuario']) : '' ?></span>
         <p class="small"><?= e($textoCarga($g['resumen'])) ?></p></div>
-      <?php if ($esDireccion): ?>
+      <?php if ($edita): ?>
       <form method="post" action="<?= $accion('borrarcarga/' . (int)$g['id']) ?>" data-confirma="¿Borrar el historial de este archivo? Se borra su lista de «No entraron». Los contactos de la base siguen igual."><?= $volver ?><button class="btn-enlace small" type="submit">Borrar historial</button></form>
       <?php endif; ?>
     </li>
@@ -216,7 +216,7 @@ $motivoDepurado = ['error' => ['No recibe WhatsApp', 'tag-red'], 'inventado' => 
 </section>
 <?php endif; ?>
 
-<?php if ($esDireccion): ?>
+<?php if ($edita): ?>
 <dialog class="dlg" id="dlgNombre" aria-labelledby="dlgNombreT">
   <form method="post" action="<?= $accion('renombrarbase') ?>">
     <?= $volver ?>

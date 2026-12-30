@@ -19,14 +19,14 @@ $ocultos = function () use ($q, $ambito, $estado, $anio, $mes, $listado): string
          . '<input type="hidden" name="vista_mes" value="' . (int) $mes . '">'
          . '<input type="hidden" name="pagina" value="' . (int) $listado['pagina'] . '">';
 };
-$form = $editar ?: ($nuevo ? [
+$form = $edita ? ($editar ?: ($nuevo ? [
     'id' => 0,
     'ambito' => 'garzon',
     'categoria' => 'conmemoracion',
     'periodicidad' => 'anual',
     'duracion_dias' => 1,
     'destacada' => 0,
-] : null);
+] : null)) : null;
 if ($form !== null && $borrador && (int) ($borrador['id'] ?? 0) === (int) ($form['id'] ?? 0)) {
     $permitidos = array_flip(['titulo', 'descripcion', 'ambito', 'categoria', 'periodicidad', 'mes', 'dia', 'duracion_dias', 'fecha_inicio', 'fecha_fin', 'fuente_url', 'destacada', 'wa_enviar', 'wa_plantilla_id', 'wa_genero']);
     $form = array_merge($form, array_intersect_key($borrador, $permitidos));
@@ -88,7 +88,7 @@ foreach ($calendario as $dia => $items) foreach ($items as $item) $eventosDelMes
       <?= e($etiqueta) ?> (<?= num((int) ($conteo[$k] ?? 0)) ?>)
     </a>
   <?php endforeach; ?>
-  <a class="btn btn-primary btn-mini" style="margin-left:auto" href="<?= e($enlace(['nuevo' => 1])) ?>#formulario">+ Nueva fecha especial</a>
+  <?php if ($edita): ?><a class="btn btn-primary btn-mini" style="margin-left:auto" href="<?= e($enlace(['nuevo' => 1])) ?>#formulario">+ Nueva fecha especial</a><?php endif; ?>
 </div>
 
 <form class="toolbar fec-filter-row" method="get" action="<?= e(url('fechas')) ?>">
@@ -131,12 +131,11 @@ foreach ($calendario as $dia => $items) foreach ($items as $item) $eventosDelMes
         <div class="fec-day <?= $hoy ? 'fec-today' : '' ?>">
           <span class="fec-day-num" <?= $hoy ? 'aria-current="date"' : '' ?>><?= $n ?></span>
           <?php foreach ($items as $item): ?>
-            <a class="fec-day-link <?= $item['estado'] !== 'publicado' ? 'is-draft' : '' ?>"
-               href="<?= e($enlace(['editar' => (int) $item['id']])) ?>#formulario"
+            <<?= $edita ? 'a href="' . e($enlace(['editar' => (int) $item['id']])) . '#formulario"' : 'span' ?> class="fec-day-link <?= $item['estado'] !== 'publicado' ? 'is-draft' : '' ?>"
                title="<?= e(FechaEspecial::AMBITOS[$item['ambito']] . ' · ' . FechaEspecial::ESTADOS[$item['estado']]) ?>">
               <?= $item['destacada'] ? '★ ' : '' ?><?= e($item['titulo']) ?><?= $item['es_inicio'] ? $waIcono((int) $item['id']) : '' ?>
               <?php if ($item['estado'] !== 'publicado'): ?><span class="fec-day-note">Borrador</span><?php endif; ?>
-            </a>
+            </<?= $edita ? 'a' : 'span' ?>>
           <?php endforeach; ?>
         </div>
       <?php endfor; ?>
@@ -258,7 +257,7 @@ foreach ($calendario as $dia => $items) foreach ($items as $item) $eventosDelMes
   <div class="tbl-wrap">
     <table class="cola">
       <tr>
-        <th>Fecha y celebración</th><th>Ámbito / categoría</th><th>Periodicidad</th><th>Estado</th><th style="min-width:210px">Acciones</th>
+        <th>Fecha y celebración</th><th>Ámbito / categoría</th><th>Periodicidad</th><th>Estado</th><?php if ($edita): ?><th style="min-width:210px">Acciones</th><?php endif; ?>
       </tr>
       <?php if (!$listado['registros']): ?>
         <tr><td colspan="5" class="muted" style="padding:28px;text-align:center">No hay fechas especiales para los filtros seleccionados.</td></tr>
@@ -282,6 +281,7 @@ foreach ($calendario as $dia => $items) foreach ($items as $item) $eventosDelMes
           </td>
           <td class="small"><?= e(FechaEspecial::PERIODICIDADES[$f['periodicidad']] ?? $f['periodicidad']) ?></td>
           <td class="fec-status"><span class="tag <?= $colorEstado[$f['estado']] ?? 'tag-grey' ?> small"><?= e(FechaEspecial::ESTADOS[$f['estado']] ?? $f['estado']) ?></span></td>
+          <?php if ($edita): ?>
           <td>
             <div class="fec-actions">
               <a class="btn btn-ghost btn-mini" href="<?= e($enlace(['editar' => (int) $f['id']])) ?>#formulario">Editar</a>
@@ -299,6 +299,7 @@ foreach ($calendario as $dia => $items) foreach ($items as $item) $eventosDelMes
               </form>
             </div>
           </td>
+          <?php endif; ?>
         </tr>
       <?php endforeach; ?>
     </table>

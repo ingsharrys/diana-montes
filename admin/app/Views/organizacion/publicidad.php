@@ -12,15 +12,15 @@ $estTag = ['cotizado' => 'tag-grey', 'pedido' => 'tag-gold', 'recibido' => 'tag-
   pero no instalarlo ni repartirlo como propaganda; la de expectativa no debe pedir el voto ni mencionar la candidatura. La instalación en espacio público
   además necesita los permisos de la Alcaldía.</p>
 <?php endif; ?>
-<div class="grid g2" style="margin-top:14px;align-items:start">
+<div class="grid<?= $edita ? ' g2' : '' ?>" style="margin-top:14px;align-items:start">
   <section class="card">
     <h3>Piezas <span class="tag tag-grey"><?= num(count($piezas)) ?></span></h3>
     <?php if (!$piezas): ?>
-      <p class="muted vacio">Registra el primer pedido de afiches, volantes, pendones o camisetas con el formulario.</p>
+      <p class="muted vacio"><?= $edita ? 'Registra el primer pedido de afiches, volantes, pendones o camisetas con el formulario.' : 'Aún no hay pedidos de afiches, volantes, pendones o camisetas.' ?></p>
     <?php else: ?>
     <div class="tbl-wrap">
     <table class="cola">
-      <tr><th>Pieza</th><th>Estado</th><th style="text-align:right">Cantidad</th><th style="min-width:120px">Entregado</th><?php if ($verDinero): ?><th style="text-align:right">Costo</th><?php endif; ?><th></th></tr>
+      <tr><th>Pieza</th><th>Estado</th><th style="text-align:right">Cantidad</th><th style="min-width:120px">Entregado</th><?php if ($verDinero): ?><th style="text-align:right">Costo</th><?php endif; ?><?php if ($edita): ?><th></th><?php endif; ?></tr>
       <?php foreach ($piezas as $p): $bodega = (int)$p['cantidad'] - (int)$p['entregado']; $pe = $p['cantidad'] ? (int)$p['entregado'] * 100 / (int)$p['cantidad'] : 0; ?>
       <tr>
         <td><b><?= e(O::PUBLICIDAD[$p['tipo']] ?? $p['tipo']) ?></b><?= $p['descripcion'] ? '<br><span class="small">' . e($p['descripcion']) . '</span>' : '' ?>
@@ -30,6 +30,7 @@ $estTag = ['cotizado' => 'tag-grey', 'pedido' => 'tag-gold', 'recibido' => 'tag-
         <td><?php if ($p['estado'] === 'recibido'): ?><div class="progreso mini"><i style="width:<?= round($pe, 1) ?>%"></i></div>
           <span class="muted small"><?= num((int)$p['entregado']) ?> · quedan <b><?= num($bodega) ?></b></span><?php else: ?><span class="muted small">—</span><?php endif; ?></td>
         <?php if ($verDinero): ?><td style="text-align:right" class="small"><?= $p['costo'] ? pesos((float)$p['costo']) . '<br><span class="muted">' . pesos((float)$p['costo'] / max(1, (int)$p['cantidad'])) . ' c/u</span>' : '—' ?></td><?php endif; ?>
+        <?php if ($edita): ?>
         <td style="white-space:nowrap">
           <a class="btn btn-ghost btn-mini" href="<?= url_con('organizacion/publicidad', ['editar' => $p['id']]) ?>#form">Editar</a>
           <?php if ($p['estado'] === 'recibido' && $bodega > 0): ?>
@@ -44,6 +45,7 @@ $estTag = ['cotizado' => 'tag-grey', 'pedido' => 'tag-gold', 'recibido' => 'tag-
             </form></details>
           <?php endif; ?>
         </td>
+        <?php endif; ?>
       </tr>
       <?php endforeach; ?>
     </table>
@@ -51,6 +53,7 @@ $estTag = ['cotizado' => 'tag-grey', 'pedido' => 'tag-gold', 'recibido' => 'tag-
     <?php endif; ?>
   </section>
 
+  <?php if ($edita): ?>
   <section class="card card-form" id="form">
     <h3><?= $x ? 'Editar pieza' : 'Nuevo pedido' ?></h3>
     <form method="post" action="<?= url('organizacion/guardarpieza/' . (int)($x['id'] ?? 0)) ?>" novalidate>
@@ -86,6 +89,7 @@ $estTag = ['cotizado' => 'tag-grey', 'pedido' => 'tag-gold', 'recibido' => 'tag-
     <?php endif; ?>
     <p class="muted small nota">Las piezas pasan a la bodega cuando quedan en estado <b>Recibido</b>. Desde ahí se entregan a cada zona.</p>
   </section>
+  <?php endif; ?>
 </div>
 
 <div class="grid g2" style="margin-top:16px;align-items:start">
@@ -99,12 +103,12 @@ $estTag = ['cotizado' => 'tag-grey', 'pedido' => 'tag-gold', 'recibido' => 'tag-
     <h3>Últimas entregas</h3>
     <?php if (!$entregas): ?><p class="muted vacio">Aún no hay entregas.</p><?php else: ?>
     <div class="tbl-wrap"><table class="cola">
-      <tr><th>Fecha</th><th>Pieza</th><th>Para</th><th style="text-align:right">Cantidad</th><th></th></tr>
+      <tr><th>Fecha</th><th>Pieza</th><th>Para</th><th style="text-align:right">Cantidad</th><?php if ($edita): ?><th></th><?php endif; ?></tr>
       <?php foreach ($entregas as $en): ?>
       <tr><td><?= e(date('d/m', strtotime($en['fecha']))) ?></td><td class="small"><?= e(O::PUBLICIDAD[$en['tipo']] ?? $en['tipo']) ?></td>
         <td class="small"><?= e(trim(($en['zona'] ?? '') . ($en['responsable'] ? ' · ' . $en['responsable'] : ''), ' ·')) ?></td>
         <td style="text-align:right"><b><?= num((int)$en['cantidad']) ?></b></td>
-        <td><form method="post" action="<?= url('organizacion/borrar/entrega/' . (int)$en['id']) ?>" onsubmit="return confirm('¿Eliminar esta entrega? Las piezas vuelven a la bodega.')"><?= \Core\Csrf::campo() ?><button class="btn btn-ghost btn-mini" type="submit" aria-label="Eliminar entrega">✕</button></form></td></tr>
+        <?php if ($edita): ?><td><form method="post" action="<?= url('organizacion/borrar/entrega/' . (int)$en['id']) ?>" onsubmit="return confirm('¿Eliminar esta entrega? Las piezas vuelven a la bodega.')"><?= \Core\Csrf::campo() ?><button class="btn btn-ghost btn-mini" type="submit" aria-label="Eliminar entrega">✕</button></form></td><?php endif; ?></tr>
       <?php endforeach; ?>
     </table></div>
     <?php endif; ?>

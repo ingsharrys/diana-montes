@@ -1,7 +1,7 @@
 <?php
 /** Centro de mando › Vista rápida */
 $pct = $meta > 0 ? $total * 100 / $meta : null;
-$pendienteTxt = $soloLider ? 'Disponible cuando la dirección actualice la plataforma.' : 'Disponible al actualizar la plataforma (aviso de arriba).';
+$pendienteTxt = $pendientes ? 'Disponible al actualizar la plataforma (aviso de arriba).' : 'Disponible cuando la dirección actualice la plataforma.';
 ?>
 
 <?php if ($pendientes): ?>

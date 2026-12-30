@@ -35,6 +35,7 @@ $json = fn($x) => json_encode($x, JSON_UNESCAPED_UNICODE | JSON_HEX_TAG | JSON_H
 .ce-campo textarea{min-height:44px;overflow:hidden;resize:none}
 .ce-campo.sucio textarea,.ce-campo.sucio input{border-color:var(--warn);background:#FFFCF3}
 .ce-campo.con-error textarea,.ce-campo.con-error input{border-color:var(--bad);background:#FFF6F5}
+.ce-campo [readonly]{background:#FBFAFE}
 .ce-campo textarea:focus,.ce-campo input:focus{outline:none;border-color:var(--violeta);box-shadow:0 0 0 3px var(--violeta-soft)}
 .ce-error{color:var(--bad);font-size:12.5px;margin-top:5px;line-height:1.45}
 .ce-pie{display:flex;flex-wrap:wrap;align-items:center;gap:6px 10px;margin-top:6px;font-size:12px;color:var(--muted)}
@@ -47,7 +48,7 @@ $json = fn($x) => json_encode($x, JSON_UNESCAPED_UNICODE | JSON_HEX_TAG | JSON_H
 .ce-barra{position:sticky;bottom:0;z-index:5;display:flex;align-items:center;gap:8px;flex-wrap:wrap;background:rgba(255,255,255,.97);border:1px solid var(--line);border-radius:14px;padding:10px 12px;box-shadow:0 -4px 18px rgba(42,27,84,.08)}
 .ce-pend{flex:1;min-width:150px;font-size:13px}
 .ce-pend.hay{color:#9A6A00;font-weight:700}
-.ce-ver-previa{display:none}
+.ce-ver-previa,.ce-barra.ce-solo-previa{display:none}
 .ce-previa{position:sticky;top:12px;min-width:0}
 .pv-cab{display:flex;align-items:center;justify-content:space-between;margin-bottom:8px}
 .pv-cerrar{display:none;border:0;background:#fff;border-radius:50%;width:34px;height:34px;font-size:16px;cursor:pointer;box-shadow:var(--shadow)}
@@ -85,6 +86,7 @@ $json = fn($x) => json_encode($x, JSON_UNESCAPED_UNICODE | JSON_HEX_TAG | JSON_H
 @media (max-width:980px){
   .ce-layout{grid-template-columns:1fr}
   .ce-ver-previa{display:inline-block}
+  .ce-barra.ce-solo-previa{display:flex}
   .ce-previa{position:fixed;left:0;right:0;bottom:0;top:auto;z-index:60;background:var(--paper);border-radius:18px 18px 0 0;box-shadow:0 -10px 40px rgba(0,0,0,.25);
     padding:12px 12px 16px;transform:translateY(105%);visibility:hidden;transition:transform .25s,visibility .25s;max-height:88vh;display:flex;flex-direction:column}
   .ce-previa.abierta{transform:none;visibility:visible}
@@ -94,15 +96,19 @@ $json = fn($x) => json_encode($x, JSON_UNESCAPED_UNICODE | JSON_HEX_TAG | JSON_H
 </style>
 
 <section class="card ce-intro">
+  <?php if ($edita): ?>
   <p>✏️ Aquí cambias <b>lo que dice Diana</b> en el chat tipo WhatsApp y en las respuestas automáticas por WhatsApp.
     Lo que guardes lo ve de inmediato quien abra el chat; no hay que tocar el código ni esperar a Meta.</p>
-  <p class="muted small" style="margin-top:4px">Usa <code>*así*</code> para poner negrita (como en WhatsApp). Las palabras entre llaves, como <code>{primer}</code>, se cambian por los datos de cada persona.
+  <?php else: ?>
+  <p>💬 Esto es <b>lo que dice Diana</b> en el chat tipo WhatsApp y en las respuestas automáticas por WhatsApp.</p>
+  <?php endif; ?>
+  <p class="muted small" style="margin-top:4px"><?= $edita ? 'Usa <code>*así*</code> para poner negrita (como en WhatsApp)' : 'Lo que va <code>*así*</code> sale en negrita' ?>. Las palabras entre llaves, como <code>{primer}</code>, se cambian por los datos de cada persona.
     <?= $personalizados ? 'Hay <b>' . num($personalizados) . '</b> ' . ($personalizados === 1 ? 'texto cambiado' : 'textos cambiados') . ' respecto a los originales.' : '' ?></p>
 </section>
 
-<form method="post" action="<?= url('whatsapp/guardarchat') ?>" id="ce-form" class="ce-layout" novalidate>
+<<?= $edita ? 'form method="post" action="' . url('whatsapp/guardarchat') . '" novalidate' : 'div' ?> id="ce-form" class="ce-layout">
   <div class="ce-campos">
-    <?= \Core\Csrf::campo() ?>
+    <?= $edita ? \Core\Csrf::campo() : '' ?>
     <nav class="ce-indice" aria-label="Partes de la conversación">
       <?php foreach (CONV_TEXTOS_GRUPOS as $g => [$gTitulo]): ?><a href="#g-<?= e($g) ?>"><?= e($gTitulo) ?></a><?php endforeach; ?>
     </nav>
@@ -126,11 +132,12 @@ $json = fn($x) => json_encode($x, JSON_UNESCAPED_UNICODE | JSON_HEX_TAG | JSON_H
           <span class="ce-estado tag small" hidden></span>
         </div>
         <?php if (in_array($tipo, ['msg', 'wa'], true)): ?>
-          <textarea id="<?= e($id) ?>" name="textos[<?= e($k) ?>]" rows="1" data-original="<?= e($original) ?>" data-guardado="<?= e($textos[$k]) ?>"><?= e($valor($k)) ?></textarea>
+          <textarea id="<?= e($id) ?>" name="textos[<?= e($k) ?>]" rows="1" <?= $edita ? '' : 'readonly' ?> data-original="<?= e($original) ?>" data-guardado="<?= e($textos[$k]) ?>"><?= e($valor($k)) ?></textarea>
         <?php else: ?>
-          <input id="<?= e($id) ?>" name="textos[<?= e($k) ?>]" type="text" autocomplete="off" data-original="<?= e($original) ?>" data-guardado="<?= e($textos[$k]) ?>" value="<?= e($valor($k)) ?>">
+          <input id="<?= e($id) ?>" name="textos[<?= e($k) ?>]" type="text" autocomplete="off" <?= $edita ? '' : 'readonly' ?> data-original="<?= e($original) ?>" data-guardado="<?= e($textos[$k]) ?>" value="<?= e($valor($k)) ?>">
         <?php endif; ?>
         <p class="ce-error" role="alert"<?= isset($errores[$k]) ? '' : ' hidden' ?>><?= isset($errores[$k]) ? '⚠ ' . e($errores[$k]) : '' ?></p>
+        <?php if ($edita): ?>
         <div class="ce-pie">
           <?php if ($vars): ?><span>Insertar:</span>
             <?php foreach ($vars as $v): ?><button type="button" class="ce-var" data-v="{<?= e($v) ?>}" title="<?= e($descVar($v)) ?>">{<?= e($v) ?>}</button><?php endforeach; ?>
@@ -138,17 +145,20 @@ $json = fn($x) => json_encode($x, JSON_UNESCAPED_UNICODE | JSON_HEX_TAG | JSON_H
           <button type="button" class="ce-restaurar" hidden>↺ Restaurar el original</button>
           <span class="ce-cuenta"></span>
         </div>
+        <?php endif; ?>
         <?php if (isset($cambios[$k])): ?><p class="ce-quien muted">Cambiado el <?= e(fecha_co((string)$cambios[$k]['fecha'])) ?><?= $cambios[$k]['autor'] ? ' por ' . e($cambios[$k]['autor']) : '' ?></p><?php endif; ?>
       </div>
       <?php endforeach; ?>
     </section>
     <?php endforeach; ?>
 
-    <div class="ce-barra">
-      <span class="ce-pend" id="ce-pend" aria-live="polite">Sin cambios por guardar</span>
+    <div class="ce-barra<?= $edita ? '' : ' ce-solo-previa' ?>">
+      <?php if ($edita): ?><span class="ce-pend" id="ce-pend" aria-live="polite">Sin cambios por guardar</span><?php endif; ?>
       <button type="button" class="btn btn-ghost btn-mini ce-ver-previa" id="ce-ver-previa">👁 Vista previa</button>
+      <?php if ($edita): ?>
       <button type="button" class="btn btn-ghost btn-mini" id="ce-deshacer" disabled>Deshacer</button>
       <button type="submit" class="btn btn-primary btn-mini" id="ce-guardar">Guardar cambios</button>
+      <?php endif; ?>
     </div>
   </div>
 
@@ -164,13 +174,13 @@ $json = fn($x) => json_encode($x, JSON_UNESCAPED_UNICODE | JSON_HEX_TAG | JSON_H
       <div class="pv-barra"><img src="/img/diana-perfil.jpg?v=<?= (int)@filemtime(dirname(__DIR__, 4) . '/img/diana-perfil.jpg') ?>" alt="" width="34" height="34"><div><b>Diana Montes</b><small>en línea</small></div></div>
       <div class="pv-chat" id="pv-chat"></div>
     </div>
-    <p class="pv-pie">Con datos de ejemplo (Ana María Pérez, barrio Centro). Se actualiza mientras escribes; toca un mensaje para editarlo.</p>
+    <p class="pv-pie">Con datos de ejemplo (Ana María Pérez, barrio Centro). <?= $edita ? 'Se actualiza mientras escribes; toca un mensaje para editarlo.' : 'Toca un mensaje para ver su texto.' ?></p>
   </aside>
-</form>
+</<?= $edita ? 'form' : 'div' ?>>
 
 <script>
 (() => {
-  const FLUJOS = <?= $json(conv_textos_flujos()) ?>;
+  const EDITA = <?= $json($edita) ?>, FLUJOS = <?= $json(conv_textos_flujos()) ?>;
   const PARES = <?= $json(CONV_TEXTOS_PARES) ?>;
   const EJEMPLO = { primer: 'Ana', nombre: 'Ana María Pérez', zona: 'Centro', bienvenida: 'Bienvenida', sitio: <?= $json($sitio) ?> };
   const form = document.getElementById('ce-form');
@@ -252,10 +262,12 @@ $json = fn($x) => json_encode($x, JSON_UNESCAPED_UNICODE | JSON_HEX_TAG | JSON_H
   function revisar(c, validar = true) {
     const i = c.querySelector('textarea, input');
     if (i.tagName === 'TEXTAREA') { i.style.height = 'auto'; i.style.height = (i.scrollHeight + 3) + 'px'; }
-    const n = largo(i.value.trim()), max = +c.dataset.max;
-    const cuenta = c.querySelector('.ce-cuenta');
-    cuenta.textContent = `${n}/${max}`;
-    cuenta.classList.toggle('pasado', n > max);
+    if (EDITA) {
+      const n = largo(i.value.trim()), max = +c.dataset.max, cuenta = c.querySelector('.ce-cuenta');
+      cuenta.textContent = `${n}/${max}`;
+      cuenta.classList.toggle('pasado', n > max);
+      c.querySelector('.ce-restaurar').hidden = i.value.trim() === i.dataset.original;
+    }
     if (validar) {
       const err = problema(c), p = c.querySelector('.ce-error');
       p.hidden = !err; p.textContent = err ? '⚠ ' + err : '';
@@ -263,7 +275,6 @@ $json = fn($x) => json_encode($x, JSON_UNESCAPED_UNICODE | JSON_HEX_TAG | JSON_H
     }
     const sucio = i.value !== i.dataset.guardado;
     c.classList.toggle('sucio', sucio);
-    c.querySelector('.ce-restaurar').hidden = i.value.trim() === i.dataset.original;
     const est = c.querySelector('.ce-estado');
     est.textContent = sucio ? 'Sin guardar' : (i.dataset.guardado !== i.dataset.original ? 'Cambiado' : '');
     est.className = 'ce-estado tag small ' + (sucio ? 'tag-gold' : 'tag-blue');
@@ -272,6 +283,7 @@ $json = fn($x) => json_encode($x, JSON_UNESCAPED_UNICODE | JSON_HEX_TAG | JSON_H
 
   let pendientes = 0;
   function contar() {
+    if (!EDITA) return;
     pendientes = campos.filter(c => c.classList.contains('sucio')).length;
     const p = document.getElementById('ce-pend');
     p.textContent = pendientes ? (pendientes === 1 ? '1 cambio sin guardar' : `${pendientes} cambios sin guardar`) : 'Sin cambios por guardar';
@@ -329,7 +341,7 @@ $json = fn($x) => json_encode($x, JSON_UNESCAPED_UNICODE | JSON_HEX_TAG | JSON_H
   document.getElementById('ce-ver-previa').addEventListener('click', () => { previa.classList.add('abierta'); pintar(); if (foco) resaltar(foco); });
   document.getElementById('pv-cerrar').addEventListener('click', () => previa.classList.remove('abierta'));
 
-  document.getElementById('ce-deshacer').addEventListener('click', () => {
+  if (EDITA) document.getElementById('ce-deshacer').addEventListener('click', () => {
     campos.forEach(c => { const i = c.querySelector('textarea, input'); if (i.value !== i.dataset.guardado) { i.value = i.dataset.guardado; revisar(c); } });
     contar(); pintar();
   });

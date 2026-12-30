@@ -104,13 +104,14 @@ final class Nucleo
         }
         // La persona o el usuario deben seguir existiendo (y el usuario, activo)
         if ($s['tipo'] === 'usuario') {
-            $st = $db->prepare('SELECT id, nombre, email, rol FROM usuarios WHERE id = :id AND activo = 1');
+            $st = $db->prepare('SELECT * FROM usuarios WHERE id = :id AND activo = 1');   // * porque solo_ver llega con «Actualizar plataforma»
         } else {
             $st = $db->prepare('SELECT id, nombre FROM simpatizantes WHERE id = :id');
         }
         $st->execute(['id' => $s['sujeto_id']]);
         $sujeto = $st->fetch(PDO::FETCH_ASSOC);
         if (!$sujeto) return null;
+        $sujeto = array_intersect_key($sujeto, array_flip(['id', 'nombre', 'email', 'rol', 'solo_ver']));
         return ['token_id' => (int)$s['id'], 'tipo' => $s['tipo'], 'id' => (int)$s['sujeto_id'], 'sujeto' => $sujeto];
     }
 

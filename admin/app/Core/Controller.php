@@ -10,6 +10,7 @@ abstract class Controller
     protected function vista(string $vista, array $datos = [], string $layout = 'main'): void
     {
         extract($datos, EXTR_SKIP);
+        $edita ??= Auth::puedeEditar();   // false en una cuenta de «solo ver»: la vista no muestra nada que guarde
         $rutaVista = __DIR__ . '/../Views/' . $vista . '.php';
         if (!is_file($rutaVista)) { die('Vista no encontrada: ' . e($vista)); }
 

@@ -42,10 +42,16 @@ class Usuario extends Model
 
     /* ================= Gestión de usuarios (módulo Usuarios) ================= */
 
+    /** ¿Ya existe la opción «Solo ver»? (llega con «Actualizar plataforma») */
+    public function conSoloVer(): bool
+    {
+        return esquema_tiene($this->db, 'usuarios', 'solo_ver');
+    }
+
     public function listar(): array
     {
         return $this->consultar(
-            "SELECT u.id, u.nombre, u.email, u.telefono, u.rol, u.codigo_ref, u.activo,
+            "SELECT u.id, u.nombre, u.email, u.telefono, u.rol, u.codigo_ref, u.activo, " . ($this->conSoloVer() ? 'u.solo_ver' : '0 AS solo_ver') . ",
                     z.nombre AS zona,
                     (SELECT COUNT(*) FROM simpatizantes s WHERE s.lider_id = u.id) AS vinculados,
                     (SELECT m.cantidad FROM metas m WHERE m.usuario_id = u.id AND m.periodo = 'campana' LIMIT 1) AS meta
@@ -98,6 +104,11 @@ class Usuario extends Model
     public function cambiarEstado(int $id, int $activo): void
     {
         $this->ejecutar('UPDATE usuarios SET activo = :a WHERE id = :id', ['a' => $activo, 'id' => $id]);
+    }
+
+    public function cambiarSoloVer(int $id, int $solo): void
+    {
+        $this->ejecutar('UPDATE usuarios SET solo_ver = :s WHERE id = :id', ['s' => $solo, 'id' => $id]);
     }
 
     public function resetClave(int $id, string $hash): void

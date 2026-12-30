@@ -154,7 +154,7 @@ final class AuthApi
     public static function perfil(PDO $db, string $tipo, int $id): array
     {
         if ($tipo === 'usuario') {
-            $st = $db->prepare('SELECT id, nombre, email, rol FROM usuarios WHERE id = :id');
+            $st = $db->prepare('SELECT * FROM usuarios WHERE id = :id');
             $st->execute(['id' => $id]);
             $u = $st->fetch(PDO::FETCH_ASSOC);
             $rol = $u['rol'];
@@ -164,7 +164,7 @@ final class AuthApi
                     'verDatosCompletos' => in_array($rol, ['direccion', 'coordinador'], true),
                     'soloSuRed'         => $rol === 'lider',
                     'tareas'            => in_array($rol, ['direccion', 'coordinador', 'lider'], true),
-                    'catalogos'         => $rol === 'direccion',
+                    'catalogos'         => $rol === 'direccion' && empty($u['solo_ver']),   // en la app esa pantalla es para cambiarlos
                 ],
                 'panelWeb' => defined('APP_URL') ? APP_URL : null,
             ];

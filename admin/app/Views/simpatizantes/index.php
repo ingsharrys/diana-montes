@@ -58,8 +58,8 @@
   <?php if (\Core\Auth::tieneRol('direccion')): ?>
   <a class="btn btn-ghost" href="<?= url('simpatizantes/duplicados') ?>">⧉ Duplicados</a>
   <?php endif; ?>
-  <a class="btn btn-ghost" href="<?= url('simpatizantes/verificar') ?>">✓ Completar y verificar</a>
-  <a class="btn btn-gold" href="<?= url('simpatizantes/crear') ?>">＋ Nuevo registro</a>
+  <a class="btn btn-ghost" href="<?= url('simpatizantes/verificar') ?>">✓ <?= $edita ? 'Completar y verificar' : 'Verificación' ?></a>
+  <?php if ($edita): ?><a class="btn btn-gold" href="<?= url('simpatizantes/crear') ?>">＋ Nuevo registro</a><?php endif; ?>
 </form>
 
 <?php if ($ct = \Core\Session::get('clave_temporal')): unset($_SESSION['clave_temporal']);
@@ -73,6 +73,7 @@
 </div>
 <?php endif; ?>
 
+<?php $acciones = $redActiva && $edita;   // enviarle su panel o darle una clave ?>
 <div class="card">
   <h3>Base de simpatizantes <span class="tag tag-grey"><?= count($lista) ?> resultados</span></h3>
   <div class="tbl-wrap">
@@ -80,9 +81,9 @@
     <tr><th>Nombre</th><th>Documento</th><th>WhatsApp</th><th>Zona</th><th>Profesión</th><th>Compromiso</th>
         <?php if ($redActiva): ?><th style="text-align:center" title="Invitados que se registraron con su enlace personal · puntos y nivel del panel">Invitados · puntos</th><?php endif; ?>
         <th>Líder</th><th>Registro</th>
-        <?php if ($redActiva): ?><th>Panel</th><?php endif; ?></tr>
+        <?php if ($acciones): ?><th>Panel</th><?php endif; ?></tr>
     <?php if (!$lista): ?>
-      <tr><td colspan="<?= $redActiva ? 10 : 8 ?>" class="muted" style="text-align:center;padding:26px">Aún no hay registros con ese filtro. <a href="<?= url('simpatizantes/crear') ?>">Registra el primero</a> o comparte tu enlace de invitación. 👆</td></tr>
+      <tr><td colspan="<?= 8 + (int)$redActiva + (int)$acciones ?>" class="muted" style="text-align:center;padding:26px">Aún no hay registros con ese filtro. <?php if ($edita): ?><a href="<?= url('simpatizantes/crear') ?>">Registra el primero</a> o comparte<?php else: ?>Puedes compartir<?php endif; ?> <?= $esEnlacePropio ? 'tu' : 'el' ?> enlace de invitación. 👆</td></tr>
     <?php endif; ?>
     <?php foreach ($lista as $s): ?>
     <tr>
@@ -99,7 +100,7 @@
       <?php endif; ?>
       <td><?= e($s['lider']) ?></td>
       <td class="muted"><?= fecha_co($s['created_at']) ?></td>
-      <?php if ($redActiva): ?>
+      <?php if ($acciones): ?>
       <td>
         <?php if (!empty($s['token_panel'])):
           $msgPanel = '¡Hola ' . strtok($s['nombre'], ' ') . '! 👋 Gracias por sumarte a la campaña de Diana. '

@@ -41,7 +41,7 @@ $colorEstado = ['pendiente' => 'tag-gold', 'atendida' => 'tag-green', 'cerrada' 
   </p>
   <div class="tbl-wrap">
   <table class="cola">
-    <tr><th>Radicado</th><th>Solicitud</th><th>Titular</th><th>Registro en la base</th><th>Estado</th><th style="min-width:250px"></th></tr>
+    <tr><th>Radicado</th><th>Solicitud</th><th>Titular</th><th>Registro en la base</th><th>Estado</th><?php if ($edita): ?><th style="min-width:250px"></th><?php endif; ?></tr>
     <?php if (!$lista): ?>
       <tr><td colspan="6" class="muted" style="text-align:center;padding:26px">No hay solicitudes <?= $estado === 'todas' ? '' : e($estado . 's') ?>.</td></tr>
     <?php endif; ?>
@@ -62,6 +62,7 @@ $colorEstado = ['pendiente' => 'tag-gold', 'atendida' => 'tag-green', 'cerrada' 
       <td><span class="tag <?= $colorEstado[$s['estado']] ?>"><?= e(SOLICITUD_ESTADOS[$s['estado']][0]) ?></span>
         <?php if ($s['atendida_at']): ?><br><span class="muted small"><?= date('d/m/Y', strtotime($s['atendida_at'])) ?> · <?= e($s['atendida_por_nombre'] ?? '') ?></span><?php endif; ?>
         <?php if ($s['respuesta']): ?><br><span class="small"><?= e($s['respuesta']) ?></span><?php endif; ?></td>
+      <?php if ($edita): ?>
       <td>
         <?php if ($s['estado'] === 'pendiente'): ?>
           <?php if (($s['simpatizante_id'] || $s['contacto']) && in_array($s['tipo'], ['eliminar', 'revocar'], true)): ?>
@@ -81,6 +82,7 @@ $colorEstado = ['pendiente' => 'tag-gold', 'atendida' => 'tag-green', 'cerrada' 
           </form>
         <?php endif; ?>
       </td>
+      <?php endif; ?>
     </tr>
     <?php endforeach; ?>
   </table>
@@ -90,7 +92,12 @@ $colorEstado = ['pendiente' => 'tag-gold', 'atendida' => 'tag-green', 'cerrada' 
 
 <section class="card card-form">
   <h3>Datos del responsable</h3>
-  <p class="muted" style="margin-bottom:14px">Se muestran en las páginas legales. El correo y el WhatsApp son los canales para que las personas ejerzan sus derechos: si los dejas vacíos, solo se muestra el formulario.</p>
+  <p class="muted" style="margin-bottom:14px">Se muestran en las páginas legales. El correo y el WhatsApp son los canales para que las personas ejerzan sus derechos: si <?= $edita ? 'los dejas vacíos' : 'están vacíos' ?>, solo se muestra el formulario.</p>
+  <?php if (!$edita): ?>
+  <table>
+    <?php foreach (LEGAL_CAMPOS as $k => [$etq]): ?><tr><td class="muted"><?= e($etq) ?></td><td><b><?= e((string)$legal[$k]) ?: '—' ?></b></td></tr><?php endforeach; ?>
+  </table>
+  <?php else: ?>
   <form method="post" action="<?= url('datos/responsable') ?>" novalidate>
     <?= \Core\Csrf::campo() ?>
     <div class="form-grid">
@@ -103,4 +110,5 @@ $colorEstado = ['pendiente' => 'tag-gold', 'atendida' => 'tag-green', 'cerrada' 
       <div class="full form-actions"><button class="btn btn-primary" type="submit">Guardar</button></div>
     </div>
   </form>
+  <?php endif; ?>
 </section>

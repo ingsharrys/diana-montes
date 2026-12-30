@@ -49,7 +49,7 @@ $filtrosEstado = ['' => 'Todos', 'por_enviar' => 'Por enviar', 'en_cola' => 'En 
   </div>
   <div class="progreso" title="Invitaciones enviadas de todas las que se pusieron en cola"><i id="vBarra" style="width:0"></i></div>
   <p class="small muted" id="vEta"></p>
-  <?php if ($esDireccion): ?>
+  <?php if ($edita): ?>
   <label class="vivo-auto"><input type="checkbox" id="vAuto">
     <span><b>Enviar desde esta página</b> mientras esté abierta: una vuelta cada minuto, al mismo ritmo. Úsalo si el cron de cPanel no está corriendo cada minuto.</span></label>
   <?php endif; ?>
@@ -91,6 +91,7 @@ $filtrosEstado = ['' => 'Todos', 'por_enviar' => 'Por enviar', 'en_cola' => 'En 
   const hace = s => s < 60 ? `hace ${s} s` : s < 3600 ? `hace ${Math.round(s / 60)} min` : `hace ${Math.floor(s / 3600)} h ${Math.round((s % 3600) / 60)} min`;
   const ESTADOS = { en_cola: ['En cola', 'tag-gold'], pendiente: ['En cola', 'tag-gold'], enviado: ['Enviado', 'tag-blue'], entregado: ['Entregado', 'tag-blue'],
                     leido: ['Leído', 'tag-green'], error: ['Con error', 'tag-red'], omitido: ['Omitido', 'tag-grey'] };
+  const consejo = t => <?= json_encode($edita) ?> ? ' ' + t : '';   // qué hacer: solo a quien lo puede hacer
   let vistos = null, aviso = '';
 
   function estado(texto, clase) { const e = $('vEstado'); e.textContent = texto; e.className = 'vivo-estado ' + (clase || ''); }
@@ -118,11 +119,11 @@ $filtrosEstado = ['' => 'Todos', 'por_enviar' => 'Por enviar', 'en_cola' => 'En 
     else if (!r.en_horario) estado('⏸ Fuera del horario de envío. ' + r.texto_ritmo + '.', '');
     else if (!r.en_cola && r.en_pausa) estado('⏸ No está saliendo nada: lo que falta es de envíos masivos en pausa.', '');
     else if (!r.en_cola) estado('✅ No hay mensajes en cola: todo lo que se puso en cola ya salió.', 'bien');
-    else if (!r.quedan_hoy) estado('⛔ Se alcanzó el tope diario: lo que falta sale mañana. Puedes subir el tope en Ritmo de envío.', 'mal');
-    else if (s === null) estado('🔴 Todavía no ha corrido ninguna vuelta de envío. Pon el cron de cPanel a correr cada minuto, o activa «Enviar desde esta página».', 'mal');
+    else if (!r.quedan_hoy) estado('⛔ Se alcanzó el tope diario: lo que falta sale mañana.' + consejo('Puedes subir el tope en Ritmo de envío.'), 'mal');
+    else if (s === null) estado('🔴 Todavía no ha corrido ninguna vuelta de envío.' + consejo('Pon el cron de cPanel a correr cada minuto, o activa «Enviar desde esta página».'), 'mal');
     else if (s <= 90) estado(`🟢 Enviando: la última vuelta fue ${hace(s)}` + (r.ultima_vuelta ? ` (${r.ultima_vuelta.enviados} enviados${r.ultima_vuelta.errores ? ', ' + r.ultima_vuelta.errores + ' con error' : ''})` : '') + `. Salen ${pm} por minuto.`, 'bien');
-    else if (s <= 330) estado(`🟡 La última vuelta fue ${hace(s)}: parece que el cron corre cada 5 minutos (salen de a ${pm * 5}). Ponlo cada minuto para que salgan parejos, o activa «Enviar desde esta página».`, 'medio');
-    else estado(`🔴 No ha salido nada ${hace(s)}: el cron no está corriendo. En cPanel › Trabajos de cron ponlo «Una vez por minuto», o activa «Enviar desde esta página».`, 'mal');
+    else if (s <= 330) estado(`🟡 La última vuelta fue ${hace(s)}: parece que el cron corre cada 5 minutos (salen de a ${pm * 5}).` + consejo('Ponlo cada minuto para que salgan parejos, o activa «Enviar desde esta página».'), 'medio');
+    else estado(`🔴 No ha salido nada ${hace(s)}: el cron no está corriendo.` + consejo('En cPanel › Trabajos de cron ponlo «Una vez por minuto», o activa «Enviar desde esta página».'), 'mal');
     if (aviso) $('vEstado').textContent += ' · ' + aviso;
 
     // Últimos mensajes (los nuevos se iluminan un momento)
@@ -189,7 +190,7 @@ $filtrosEstado = ['' => 'Todos', 'por_enviar' => 'Por enviar', 'en_cola' => 'En 
 </section>
 <?php endif; ?>
 
-<?php if ($esDireccion):
+<?php if ($edita):
   $b = $borrador;
   $plListas = array_values(array_filter($plantillas, fn($p) => !$p['falta_archivo']));   // las que ya se pueden enviar
   // Plantilla que sale elegida: la que se acaba de usar o de subirle archivo; si no, la de "Conversemos"
@@ -283,7 +284,7 @@ $filtrosEstado = ['' => 'Todos', 'por_enviar' => 'Por enviar', 'en_cola' => 'En 
     <p class="muted small" style="margin-bottom:10px;line-height:1.6">Quien toque <b>Sí</b> recibe solo el botón <b>“Quiero conocerte”</b> al chat de registro, que ya trae su nombre y su barrio.</p>
     <p class="small" style="margin-bottom:10px;line-height:1.6;background:var(--violeta-soft);border-radius:10px;padding:8px 11px">⏱ <b><?= e(wa_ritmo_texto(\Core\Database::conexion())) ?></b>
       (compartido con la red; hoy quedan <?= num($cupo['disponible']) ?>).<?= $r['en_cola'] ? ' Ahora hay <b>' . num($r['en_cola']) . '</b> en cola.' : '' ?>
-      <?php if ($esDireccion): ?><a href="#ritmo">Cambiar el ritmo</a><?php endif; ?></p>
+      <a href="#ritmo">Cambiar el ritmo</a></p>
     <?php if ($r['en_cola']): ?>
     <div class="inv-cola">
       <span>📬 <b><?= num($r['en_cola']) ?></b> <?= $r['en_cola'] === 1 ? 'invitación en cola sale' : 'invitaciones en cola salen' ?> con

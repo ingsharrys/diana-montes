@@ -22,11 +22,13 @@ $claves = [
       </tr>
       <?php endforeach; ?>
     </table>
-    <p class="muted small nota">Se configuran en <code>admin/config/config.php</code> del servidor (nunca en GitHub). El ritmo de envío se cambia arriba.</p>
+    <p class="muted small nota">Se configuran en <code>admin/config/config.php</code> del servidor (nunca en GitHub).<?= $edita ? ' El ritmo de envío se cambia arriba.' : '' ?></p>
+    <?php if ($edita): ?>
     <form method="post" action="<?= url('whatsapp/conexion') ?>" style="margin-top:12px">
       <?= \Core\Csrf::campo() ?>
       <button class="btn btn-primary" type="submit" <?= wa_cfg('WA_TOKEN') && (wa_cfg('WA_WABA_ID') || wa_cfg('WA_PHONE_NUMBER_ID')) ? '' : 'disabled title="Pon al menos WA_TOKEN y WA_WABA_ID"' ?>>Probar conexión con Meta</button>
     </form>
+    <?php endif; ?>
     <?php if (!empty($conexion['numero'])): $n = $conexion['numero']; ?>
       <div class="alert alert-ok" style="margin-top:12px;font-weight:500">
         📱 <b><?= e($n['display_phone_number'] ?? '') ?></b> · <?= e($n['verified_name'] ?? '') ?><br>
@@ -53,7 +55,7 @@ $claves = [
           <?php if ($c['suscrita']): ?>✅ La app está conectada a la cuenta (<?= e(implode(', ', $c['apps'])) ?>): los estados entregado/leído y las respuestas llegan al webhook.
           <?php else: ?>⚠️ La app <b>no</b> está suscrita a la cuenta: sin esto no llegan los estados entregado/leído ni las respuestas.<?php endif; ?>
         </p>
-        <?php if (!$c['suscrita']): ?>
+        <?php if ($edita && !$c['suscrita']): ?>
         <form method="post" action="<?= url('whatsapp/suscribir') ?>"><?= \Core\Csrf::campo() ?><button class="btn btn-gold btn-mini" type="submit">Conectar la cuenta al webhook</button></form>
         <?php endif; ?>
       </div>

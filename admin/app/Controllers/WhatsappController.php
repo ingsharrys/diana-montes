@@ -11,7 +11,7 @@ use Models\Auditoria;
 /**
  * Módulo WhatsApp: métricas (enviados, entregados, leídos, con error,
  * respuestas, bajas), ocasiones de saludo, plantillas y configuración.
- * Ver: dirección y coordinación. Configurar y activar: solo la dirección.
+ * Ver: dirección y coordinación. Configurar y activar: solo la dirección (y no una cuenta de «solo ver»).
  */
 class WhatsappController extends Controller
 {
@@ -22,7 +22,8 @@ class WhatsappController extends Controller
             'pestana'    => $pestana,
             'disponible' => (new WhatsApp())->disponible(),
             'configurado' => wa_configurado(),
-            'esDireccion' => Auth::tieneRol('direccion'),
+            'esDireccion' => Auth::tieneRol('direccion'),      // ve todo: pestañas, celulares completos y descargas
+            'edita'       => Auth::puedeEditar('direccion'),   // y además puede cambiarlo (no es una cuenta de «solo ver»)
         ];
     }
 
@@ -52,7 +53,7 @@ class WhatsappController extends Controller
         $datos = $this->comun('ocasiones', 'WhatsApp · Ocasiones');
         if ($datos['disponible']) {
             // Antes de mostrarlas: las ocasiones de plantillas reemplazadas pasan a la nueva si ya está lista
-            if ($cambio = wa_reemplazos_texto(wa_reemplazar_plantillas(Database::conexion()))) Auditoria::registrar('wa_plantillas_reemplazadas', $cambio);
+            if ($cambio = wa_reemplazos_texto(wa_reemplazar_plantillas(Database::conexion(), !Auth::soloVer()))) Auditoria::registrar('wa_plantillas_reemplazadas', $cambio);
             $datos += ['ocasiones' => $wa->ocasiones(), 'plantillas' => $wa->plantillas()];
         }
         $this->vista('whatsapp/ocasiones', $datos);
@@ -64,7 +65,7 @@ class WhatsappController extends Controller
         $datos = $this->comun('plantillas', 'WhatsApp · Plantillas');
         if ($datos['disponible']) {
             // Plantillas reemplazadas: lo que ya se puede cambiar se cambia (también lo hace el cron) y se muestra en qué va el resto
-            $reemplazos = wa_reemplazar_plantillas(Database::conexion());
+            $reemplazos = wa_reemplazar_plantillas(Database::conexion(), !Auth::soloVer());
             if ($cambio = wa_reemplazos_texto($reemplazos)) Auditoria::registrar('wa_plantillas_reemplazadas', $cambio);
             $datos += ['plantillas' => (new WhatsApp())->plantillas(), 'reemplazos' => $reemplazos, 'cambio' => $cambio];
             if ($datos['esDireccion']) {
