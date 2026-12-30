@@ -6,6 +6,7 @@
 <?php return; endif; ?>
 
 <?php
+require __DIR__ . '/_bases_piezas.php';
 $r = $resumen;
 $pct = fn($a, $b) => $b ? round($a * 100 / $b) : 0;
 $etiquetaEstado = function (array $c): string {
@@ -15,7 +16,7 @@ $etiquetaEstado = function (array $c): string {
     if ($c['respuesta'] === 'no') return '<span class="tag tag-grey small">Dijo No</span>';
     $color = ['pendiente' => 'tag-grey', 'en_cola' => 'tag-gold', 'enviado' => 'tag-blue', 'entregado' => 'tag-blue', 'leido' => 'tag-blue', 'error' => 'tag-red'][$c['envio_estado']] ?? 'tag-grey';
     return '<span class="tag ' . $color . ' small">' . e(WA_CONTACTO_ESTADOS[$c['envio_estado']] ?? $c['envio_estado']) . '</span>'
-         . ($c['envio_estado'] === 'error' && $c['error_detalle'] ? '<br><span class="small" style="color:var(--bad)">' . e($c['error_detalle']) . '</span>' : '');
+         . ($c['envio_estado'] === 'error' && $c['error_detalle'] ? '<br><span class="small" style="color:var(--bad)">' . e(wa_error_en_corto($c['error_codigo'] ?? null, $c['error_detalle'])) . '</span>' : '');
 };
 $filtrosEstado = ['' => 'Todos', 'por_enviar' => 'Por enviar', 'en_cola' => 'En cola', 'enviados' => 'Enviados', 'si' => 'Dijeron Sí',
                   'registrados' => 'Se unieron', 'no' => 'Dijeron No', 'bajas' => 'Bajas', 'errores' => 'Errores'];
@@ -176,14 +177,15 @@ $filtrosEstado = ['' => 'Todos', 'por_enviar' => 'Por enviar', 'en_cola' => 'En 
   y quien escriba <b>ELIMINAR MIS DATOS</b> se borra de la lista.</p>
 
 <?php if ($importe): $i = $importe; ?>
-<section class="card" style="margin-top:14px;border-left:4px solid var(--ok)">
-  <h3>Resultado de la importación · <?= e($i['lista']) ?></h3>
-  <p class="small" style="line-height:1.8">
-    <b><?= num($i['nuevos']) ?></b> contactos nuevos de <?= num($i['filas']) ?> filas
-    (<?= num($i['con_barrio']) ?> con su barrio o vereda reconocido).<br>
-    No se importaron: <?= num($i['repetidos']) ?> celulares repetidos en el archivo · <?= num($i['ya_existian']) ?> que ya estaban en otra lista ·
-    <b><?= num($i['en_la_red']) ?> que ya son parte de la red</b> · <?= num($i['sin_celular']) ?> sin celular válido · <?= num($i['sin_nombre']) ?> sin nombre.
-  </p>
+<section class="card" style="margin-top:14px;border-left:4px solid var(<?= $i['nuevos'] ? '--ok' : '--warn' ?>)" id="resultado">
+  <h3>Qué pasó con tu archivo · base «<?= e($i['lista']) ?>»</h3>
+  <p style="line-height:1.7"><?= e($textoCarga($i)) ?>.<?php if ($i['con_barrio']): ?> <span class="muted small">A <?= num($i['con_barrio']) ?> se les reconoció el barrio o la vereda.</span><?php endif; ?></p>
+  <?php if ($basesListo): $noEntraron = $i['filas'] - $i['nuevos']; ?>
+  <div class="base-escribir">
+    <a class="btn btn-primary btn-mini" href="<?= e(url_con('whatsapp/base', ['b' => $i['lista']])) ?>">Ver esta base</a>
+    <?php if ($noEntraron > 0): ?><a class="btn btn-ghost btn-mini" href="<?= e(url_con('whatsapp/base', ['b' => $i['lista'], 'f' => 'fuera'])) ?>#lista"><?= $noEntraron === 1 ? 'Ver la fila que no entró' : 'Ver las ' . num($noEntraron) . ' filas que no entraron' ?></a><?php endif; ?>
+  </div>
+  <?php endif; ?>
 </section>
 <?php endif; ?>
 
@@ -211,6 +213,10 @@ $filtrosEstado = ['' => 'Todos', 'por_enviar' => 'Por enviar', 'en_cola' => 'En 
       ];
   }
   $colaUna = count($colaPl) === 1 ? (string)$colaPl[0]['plantilla'] : null;   // la cola entera va con una sola plantilla
+  // Desde Mis bases se llega con una base ya elegida: si ya no está, hay que elegir otra (nunca queda "Todas" sin querer)
+  $porBase = array_column($listas, 'por_enviar', 'lista');
+  $invitarFalta = $invitarA !== '' && !isset($porBase[$invitarA]);
+  $deEsaBase = min(50000, (int)($porBase[$invitarA] ?? 0));
 ?>
 <section class="card card-form" style="margin-top:14px" id="agregar">
   <h3>Agregar un contacto</h3>
@@ -223,7 +229,7 @@ $filtrosEstado = ['' => 'Todos', 'por_enviar' => 'Por enviar', 'en_cola' => 'En 
       <label class="field"><span>Cédula</span><input name="documento" inputmode="numeric" maxlength="12" value="<?= e($b['documento'] ?? '') ?>" placeholder="Opcional"></label>
       <label class="field"><span>Barrio o vereda</span><select name="zona_id"><option value="0">Sin especificar</option><?= zonas_opciones($zonas, $b['zona_id'] ?? null) ?></select></label>
       <label class="field"><span>Dirección</span><input name="direccion" maxlength="200" value="<?= e($b['direccion'] ?? '') ?>" placeholder="Opcional"></label>
-      <label class="field"><span>Lista</span><input name="lista" maxlength="80" list="listas-contactos" value="<?= e($b['lista'] ?? 'Agregados a mano') ?>">
+      <label class="field"><span>Base</span><input name="lista" maxlength="80" list="listas-contactos" value="<?= e($b['lista'] ?? 'Agregados a mano') ?>">
         <datalist id="listas-contactos"><?php foreach ($listas as $l): ?><option value="<?= e($l['lista']) ?>"><?php endforeach; ?></datalist></label>
       <label class="full small"><input type="checkbox" name="autorizacion" value="1" required> Confirmo que esta persona <b>autorizó que la campaña la contacte</b> por WhatsApp.</label>
       <?php if ($plListas): ?>
@@ -239,7 +245,7 @@ $filtrosEstado = ['' => 'Todos', 'por_enviar' => 'Por enviar', 'en_cola' => 'En 
 </section>
 
 <div class="grid g2" style="margin-top:14px">
-  <section class="card card-form">
+  <section class="card card-form" id="subir">
     <h3>1. Subir una base de contactos</h3>
     <p class="muted small" style="margin-bottom:10px;line-height:1.6">Excel (.xlsx) o CSV. La primera fila debe tener los títulos: <b>Nombre</b> y <b>Celular</b> son obligatorios
       (también sirven en inglés: <b>Name</b> y <b>Phone</b>); además se leen <b>Cédula</b>, <b>Ubicación</b> (barrio o vereda), <b>Dirección</b> y <b>Zona de origen</b> (urbana o rural). Un contacto por celular.</p>
@@ -247,12 +253,25 @@ $filtrosEstado = ['' => 'Todos', 'por_enviar' => 'Por enviar', 'en_cola' => 'En 
       <?= \Core\Csrf::campo() ?>
       <div class="form-grid">
         <label class="field full"><span>Archivo</span><input type="file" name="archivo" accept=".xlsx,.csv" required></label>
-        <label class="field full"><span>Nombre de la lista</span><input name="lista" maxlength="80" placeholder="ej. Base consolidada diciembre"></label>
+        <label class="field full"><span>Nombre de la base</span><input name="lista" maxlength="80" list="listas-contactos" placeholder="ej. Garzón diciembre" autocomplete="off">
+          <small class="muted" style="display:block;margin-top:4px;line-height:1.4">Si escribes el nombre de una base que ya tienes, los contactos nuevos se suman a ella.</small></label>
         <label class="full small"><input type="checkbox" name="autorizacion" value="1" required>
           Confirmo que estas personas <b>autorizaron que la campaña las contacte</b> por WhatsApp.</label>
         <div class="full form-actions"><button class="btn btn-primary" type="submit">Importar contactos</button></div>
       </div>
     </form>
+    <?php if ($listas && $basesListo): ?>
+    <div class="bases-mini">
+      <div class="bases-cab"><h3>Tus bases</h3><a class="btn btn-ghost btn-mini" href="<?= url('whatsapp/bases') ?>"><?= count($listas) > 1 ? 'Verlas, unirlas y depurarlas' : 'Ver y depurar' ?></a></div>
+      <ul>
+        <?php foreach (array_slice($listas, 0, 6) as $l): ?>
+        <li><a href="<?= e(url_con('whatsapp/base', ['b' => $l['lista']])) ?>"><?= e($l['lista']) ?></a>
+          <span class="muted small"><?= $nContactos((int)$l['total']) ?><?= (int)$l['por_enviar'] ? ' · ' . num((int)$l['por_enviar']) . ' por invitar' : '' ?></span></li>
+        <?php endforeach; ?>
+      </ul>
+      <?php if (count($listas) > 6): ?><p class="small"><a href="<?= url('whatsapp/bases') ?>">Ver las <?= count($listas) ?> bases</a></p><?php endif; ?>
+    </div>
+    <?php endif; ?>
   </section>
 
   <section class="card card-form" id="invitar">
@@ -287,12 +306,12 @@ $filtrosEstado = ['' => 'Todos', 'por_enviar' => 'Por enviar', 'en_cola' => 'En 
             <span class="small muted" id="invArchivoNota"></span>
           </div>
         </div>
-        <label class="field"><span>Lista</span>
-          <select name="lista"><option value="">Todas</option><?php foreach ($listas as $l): ?>
-            <option value="<?= e($l['lista']) ?>"><?= e($l['lista']) ?> (<?= num((int)$l['por_enviar']) ?> por enviar)</option><?php endforeach; ?></select></label>
+        <label class="field"><span>Base</span>
+          <select name="lista" <?= $invitarFalta ? 'required' : '' ?>><?php if ($invitarFalta): ?><option value="" selected disabled>Elige la base…</option><?php else: ?><option value="">Todas tus bases</option><?php endif; ?><?php foreach ($listas as $l): ?>
+            <option value="<?= e($l['lista']) ?>" <?= $l['lista'] === $invitarA ? 'selected' : '' ?>><?= e($l['lista']) ?> (<?= num((int)$l['por_enviar']) ?> por invitar)</option><?php endforeach; ?></select></label>
         <label class="field"><span>Zona</span>
           <select name="zona_tipo"><option value="">Urbana y rural</option><option value="urbana">Solo urbana</option><option value="rural">Solo rural</option></select></label>
-        <label class="field"><span>Cuántos poner en cola</span><input type="number" name="cantidad" min="1" max="50000" value="<?= max(1, min(200, (int)$r['por_enviar'] ?: 200)) ?>">
+        <label class="field"><span>Cuántos poner en cola</span><input type="number" name="cantidad" min="1" max="50000" value="<?= $deEsaBase ?: max(1, min(200, (int)$r['por_enviar'] ?: 200)) ?>">
           <small class="muted" style="display:block;margin-top:4px;line-height:1.4">No es un límite de envío: es cuántos contactos entran a la cola con este clic (hasta 50.000). Salen solos al ritmo de envío.</small></label>
         <p class="full small inv-aviso" id="invAviso" hidden></p>
         <div class="full form-actions inv-acciones">
@@ -426,13 +445,13 @@ $filtrosEstado = ['' => 'Todos', 'por_enviar' => 'Por enviar', 'en_cola' => 'En 
   </form>
   <div class="tbl-wrap">
   <table class="cola">
-    <tr><th>Contacto</th><th>Barrio o vereda</th><th>Lista</th><th>Estado</th><th>Fechas</th></tr>
+    <tr><th>Contacto</th><th>Barrio o vereda</th><th>Base</th><th>Estado</th><th>Fechas</th></tr>
     <?php if (!$lista): ?><tr><td colspan="5" class="muted" style="text-align:center;padding:24px">No hay contactos con esos filtros.</td></tr><?php endif; ?>
     <?php foreach ($lista as $c): ?>
     <tr>
       <td><b><?= e($c['nombre']) ?></b><br><span class="muted small"><?= e(enmascarar($c['telefono'])) ?></span></td>
       <td class="small"><?= e($c['zona_nombre'] ?: ($c['ubicacion'] ?: '—')) ?><?= $c['zona_tipo'] ? '<br><span class="muted">' . e($c['zona_tipo']) . '</span>' : '' ?></td>
-      <td class="small"><?= e($c['lista']) ?></td>
+      <td class="small"><?php if ($basesListo): ?><a href="<?= e(url_con('whatsapp/base', ['b' => $c['lista']])) ?>"><?= e($c['lista']) ?></a><?php else: ?><?= e($c['lista']) ?><?php endif; ?></td>
       <td><?= $etiquetaEstado($c) ?>
         <?php if ($c['plantilla'] && $c['envio_estado'] !== 'pendiente'): ?><br><button type="button" class="btn btn-ghost btn-mini ver-msg" style="margin-top:5px" data-ver-tipo="contacto" data-ver-id="<?= (int)$c['id'] ?>">👁 Ver mensaje</button><?php endif; ?></td>
       <td class="small muted"><?= $c['enviado_at'] ? 'Enviado ' . e(fecha_co($c['enviado_at'])) : 'Importado ' . e(fecha_co($c['created_at'])) ?>
@@ -441,7 +460,7 @@ $filtrosEstado = ['' => 'Todos', 'por_enviar' => 'Por enviar', 'en_cola' => 'En 
     <?php endforeach; ?>
   </table>
   </div>
-  <p class="muted small nota">Se muestran los 100 más recientes. Los celulares salen ocultos.</p>
+  <p class="muted small nota">Se muestran los 100 más recientes. Los celulares salen ocultos.<?php if ($basesListo): ?> Para ver una base completa, entra a <a href="<?= url('whatsapp/bases') ?>">Mis bases</a>.<?php endif; ?></p>
 </section>
 
 <?php /* ---------- Cómo le llegó el mensaje a una persona (se abre desde Envíos en vivo o la lista) ---------- */ ?>

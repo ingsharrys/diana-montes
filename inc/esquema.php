@@ -463,6 +463,41 @@ function esquema_pasos(): array
         // Los mensajes masivos también llegan a los contactos subidos: cada mensaje es de un registro o de un contacto
         ['wa_mensajes', 'contacto_id', 'ALTER TABLE wa_mensajes MODIFY simpatizante_id INT NULL, ADD COLUMN contacto_id INT NULL AFTER simpatizante_id,
               ADD UNIQUE KEY uq_wa_msg_contacto (contacto_id, ocasion_id, clave)', 'mensajes masivos a los contactos subidos'],
+        // ---------- Mis bases: números depurados, bases unidas y qué pasó con cada archivo subido ----------
+        // error_codigo: el código de Meta, para saber qué números no reciben WhatsApp. Se completa el de los errores que ya
+        // estaban anotados: va al comienzo ("(131026) …") o, si lo avisó el webhook, solo quedó su texto en inglés.
+        ['wa_contactos', 'depurado_at', [
+            'ALTER TABLE wa_contactos ADD COLUMN depurado_at DATETIME NULL, ADD COLUMN depurado_motivo VARCHAR(20) NULL,
+              ADD COLUMN lista_origen VARCHAR(80) NULL, ADD COLUMN error_codigo VARCHAR(20) NULL',
+            "UPDATE wa_contactos SET error_codigo = CASE
+                 WHEN error_detalle REGEXP '^[(][0-9a-z]+[)]' THEN LEFT(SUBSTRING_INDEX(SUBSTRING(error_detalle, 2), ')', 1), 20)
+                 WHEN error_detalle LIKE '%undeliverable%' OR error_detalle LIKE '%incapable of receiving%' THEN '131026'
+                 WHEN error_detalle LIKE '%healthy ecosystem%' THEN '131049'
+                 WHEN error_detalle LIKE '%part of an experiment%' THEN '130472'
+                 WHEN error_detalle LIKE '%stop%marketing messages%' THEN '131050'
+                 WHEN error_detalle LIKE '%payment method%' THEN '131042' END
+             WHERE envio_estado = 'error' AND error_detalle IS NOT NULL",
+        ], 'Mis bases: depurar números y unir bases'],
+        ['wa_cargas', null, "CREATE TABLE IF NOT EXISTS wa_cargas (
+              id INT AUTO_INCREMENT PRIMARY KEY,
+              lista VARCHAR(80) NOT NULL,
+              lista_origen VARCHAR(80) NULL,
+              archivo VARCHAR(160) NULL,
+              resumen TEXT NULL,
+              usuario_id INT NULL,
+              created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+              KEY idx_carga_lista (lista)
+            ) DEFAULT CHARSET=utf8mb4", 'Mis bases: historial de los archivos subidos'],
+        ['wa_cargas_fuera', null, "CREATE TABLE IF NOT EXISTS wa_cargas_fuera (
+              id INT AUTO_INCREMENT PRIMARY KEY,
+              carga_id INT NOT NULL,
+              nombre VARCHAR(150) NULL,
+              telefono VARCHAR(40) NULL,
+              motivo VARCHAR(20) NOT NULL,
+              datos TEXT NULL,
+              KEY idx_fuera_carga (carga_id, motivo),
+              KEY idx_fuera_tel (telefono)
+            ) DEFAULT CHARSET=utf8mb4", 'Mis bases: filas que no entraron y por qué'],
 
         // ---------- Fechas especiales (calendario) y su saludo por WhatsApp ----------
         // La tabla ya existe donde se instaló con el SQL del módulo; aquí se crea igual para instalaciones nuevas.

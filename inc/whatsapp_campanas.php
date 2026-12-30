@@ -14,7 +14,8 @@
  * Un envío puede ir a los registros de la red, a los contactos subidos en
  * "Contactos por invitar" (bases de Excel) o a los dos. A los contactos no les
  * llega si se dieron de baja, dijeron No, ya están en la red (les llega como
- * registro), su invitación no se pudo entregar o aún la esperan en la cola.
+ * registro), su invitación no se pudo entregar, aún la esperan en la cola o se
+ * apartaron al depurar su base (Mis bases).
  *
  * Un envío se puede pausar, cambiar de plantilla y reanudar: quien ya lo recibió
  * no lo recibe otra vez y los que faltan salen con la nueva. Se pausa solo si su
@@ -111,12 +112,13 @@ function wa_campana_es_todos(array $f): bool
 
 /**
  * Por qué a un contacto subido no le llega un envío masivo, en SQL ('ok' si le llega).
- * Va en orden: ya en la red (le llega como registro), baja, dijo No, su invitación
- * falló, la espera en la cola o el celular no sirve.
+ * Va en orden: se apartó de las bases al depurar, ya en la red (le llega como registro),
+ * baja, dijo No, su invitación falló, la espera en la cola o el celular no sirve.
  */
-function wa_sql_contacto_motivo(string $c = 'c'): string
+function wa_sql_contacto_motivo(PDO $db, string $c = 'c'): string
 {
-    return "CASE WHEN $c.simpatizante_id IS NOT NULL OR EXISTS (SELECT 1 FROM simpatizantes sx WHERE sx.telefono = $c.telefono) THEN 'red'
+    $depurado = esquema_tiene($db, 'wa_contactos', 'depurado_at') ? "WHEN $c.depurado_at IS NOT NULL THEN 'depurado' " : '';
+    return "CASE {$depurado}WHEN $c.simpatizante_id IS NOT NULL OR EXISTS (SELECT 1 FROM simpatizantes sx WHERE sx.telefono = $c.telefono) THEN 'red'
                  WHEN $c.baja_at IS NOT NULL THEN 'baja'
                  WHEN $c.respuesta = 'no' THEN 'no'
                  WHEN $c.envio_estado = 'error' THEN 'error'
@@ -159,7 +161,7 @@ function wa_campana_motivo_no_contactos(array $p): ?string
 function wa_campana_bases_contactos(PDO $db): array
 {
     if (!wa_campana_contactos_listo($db)) return ['total' => 0, 'listas' => []];
-    $filas = $db->query("SELECT c.lista, COUNT(*) AS n FROM wa_contactos c WHERE (" . wa_sql_contacto_motivo() . ") = 'ok'
+    $filas = $db->query("SELECT c.lista, COUNT(*) AS n FROM wa_contactos c WHERE (" . wa_sql_contacto_motivo($db) . ") = 'ok'
                          GROUP BY c.lista ORDER BY n DESC, c.lista")->fetchAll(PDO::FETCH_ASSOC);
     return ['total' => array_sum(array_column($filas, 'n')), 'listas' => array_map(fn($x) => [(string)$x['lista'], (int)$x['n']], $filas)];
 }
@@ -247,18 +249,18 @@ function wa_campana_contar(PDO $db, array $f): array
         } else {
             [$w, $p] = wa_campana_condicion_contactos($f);
             $st = $db->prepare(
-                "SELECT COUNT(*) AS c_coinciden, COALESCE(SUM(motivo = 'ok'), 0) AS recibiran_contactos,
+                "SELECT COALESCE(SUM(motivo <> 'depurado'), 0) AS c_coinciden, COALESCE(SUM(motivo = 'ok'), 0) AS recibiran_contactos,
                         COALESCE(SUM(motivo = 'red'), 0) AS c_en_red, COALESCE(SUM(motivo = 'baja'), 0) AS c_bajas,
                         COALESCE(SUM(motivo = 'no'), 0) AS c_no, COALESCE(SUM(motivo = 'error'), 0) AS c_error,
                         COALESCE(SUM(motivo = 'cola'), 0) AS c_en_cola, COALESCE(SUM(motivo = 'celular'), 0) AS c_sin_celular
-                 FROM (SELECT " . wa_sql_contacto_motivo() . " AS motivo FROM wa_contactos c WHERE 1=1$w) t"
+                 FROM (SELECT " . wa_sql_contacto_motivo($db) . " AS motivo FROM wa_contactos c WHERE 1=1$w) t"
             );
             $st->execute($p);
             $r = array_merge($r, array_map('intval', $st->fetch(PDO::FETCH_ASSOC) ?: []));
             $st = $db->prepare(
                 "SELECT $deZona, IF(z.id IS NULL, c.ubicacion, NULL) AS texto, COUNT(*) AS n
                  FROM wa_contactos c LEFT JOIN zonas z ON z.id = c.zona_id
-                 WHERE (" . wa_sql_contacto_motivo() . ") = 'ok'$w GROUP BY z.id, z.nombre, z.tipo, texto"
+                 WHERE (" . wa_sql_contacto_motivo($db) . ") = 'ok'$w GROUP BY z.id, z.nombre, z.tipo, texto"
             );
             $st->execute($p);
             foreach ($st->fetchAll(PDO::FETCH_ASSOC) as $x) {
@@ -307,7 +309,7 @@ function wa_campana_resumen(PDO $db, array $f): string
     }
     if ($f['verificados']) $partes[] = 'Solo verificados';
     if ($f['promotores'])  $partes[] = 'Solo promotores';
-    if (($f['lista'] ?? '') !== '') $partes[] = 'Lista: ' . $f['lista'];
+    if (($f['lista'] ?? '') !== '') $partes[] = 'Base: ' . $f['lista'];
     if (($f['invitacion'] ?? '') !== '') $partes[] = $f['invitacion'] === 'leida' ? 'Leyeron la invitación' : 'Les llegó la invitación';
     return mb_substr(implode(' · ', $partes), 0, 255);
 }
@@ -349,7 +351,7 @@ function wa_campana_lanzar(PDO $db, int $id): int
         [$w, $p] = wa_campana_condicion_contactos($f);
         $ins = $db->prepare(
             "INSERT IGNORE INTO wa_mensajes (simpatizante_id, contacto_id, ocasion_id, clave)
-             SELECT NULL, c.id, :o, :clave FROM wa_contactos c WHERE (" . wa_sql_contacto_motivo() . ") = 'ok'" . $w
+             SELECT NULL, c.id, :o, :clave FROM wa_contactos c WHERE (" . wa_sql_contacto_motivo($db) . ") = 'ok'" . $w
         );
         $ins->execute($p + ['o' => $ocasionId, 'clave' => 'campana:' . $c['id']]);
         $n += $ins->rowCount();

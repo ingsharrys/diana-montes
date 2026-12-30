@@ -65,11 +65,14 @@ $nContactos = (int)$baseContactos['total'];
       </div>
 
       <div id="filtrosContactos" <?= $f['base'] === 'contactos' ? '' : 'hidden' ?>>
-        <?php if (count($baseContactos['listas']) > 1 || $f['lista'] !== ''): ?>
+        <?php
+        // La base elegida sale siempre, aunque nadie pueda recibirlo: si faltara, el envío quedaría para todas
+        if ($f['lista'] !== '' && !in_array($f['lista'], array_column($baseContactos['listas'], 0), true)) $baseContactos['listas'][] = [$f['lista'], 0];
+        if (count($baseContactos['listas']) > 1 || $f['lista'] !== ''): ?>
         <div class="filtro-bloque">
-          <label class="field"><span>Lista</span>
+          <label class="field"><span>Base</span>
             <select name="lista">
-              <option value="">Todas las listas</option>
+              <option value="">Todas tus bases</option>
               <?php foreach ($baseContactos['listas'] as [$lista, $n]): ?>
                 <option value="<?= e($lista) ?>" <?= $f['lista'] === $lista ? 'selected' : '' ?>><?= e($lista) ?> (<?= num($n) ?>)</option>
               <?php endforeach; ?>
