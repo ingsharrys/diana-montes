@@ -1,6 +1,6 @@
 <?php
 /** Pestañas del módulo WhatsApp + avisos de estado. Espera $pestana, $disponible, $configurado, $esDireccion. */
-$tabsWa = ['whatsapp' => ['resumen', 'Resumen'], 'whatsapp/seguimiento' => ['seguimiento', 'Seguimiento'], 'whatsapp/campanas' => ['campanas', 'Mensajes masivos'], 'whatsapp/contactos' => ['contactos', 'Contactos por invitar'], 'whatsapp/ocasiones' => ['ocasiones', 'Ocasiones'], 'whatsapp/plantillas' => ['plantillas', 'Plantillas']];
+$tabsWa = ['whatsapp' => ['resumen', 'Resumen'], 'whatsapp/seguimiento' => ['seguimiento', 'Seguimiento'], 'whatsapp/campanas' => ['campanas', 'Mensajes masivos'], 'whatsapp/contactos' => ['contactos', 'Contactos por invitar'], 'whatsapp/bases' => ['bases', 'Mis bases'], 'whatsapp/ocasiones' => ['ocasiones', 'Ocasiones'], 'whatsapp/plantillas' => ['plantillas', 'Plantillas']];
 if ($esDireccion) $tabsWa['whatsapp/chat'] = ['chat', 'Textos del chat'];
 if ($esDireccion) $tabsWa['whatsapp/configuracion'] = ['configuracion', 'Configuración'];
 ?>

@@ -41,6 +41,7 @@ require_once __DIR__ . '/datos_personales.php';
 require_once __DIR__ . '/whatsapp_campanas.php';
 require_once __DIR__ . '/conversemos.php';
 require_once __DIR__ . '/whatsapp_contactos.php';
+require_once __DIR__ . '/whatsapp_bases.php';
 require_once __DIR__ . '/whatsapp_fechas.php';
 require_once __DIR__ . '/whatsapp_media.php';
 require_once __DIR__ . '/whatsapp_reemplazos.php';
@@ -236,7 +237,7 @@ function wa_progreso(PDO $db): array
         'id' => (int)$f['id'], 'clave' => $f['clave'],
         // Primeras palabras del mensaje tal como le llegó (con su nombre)
         'extracto' => mb_strimwidth(preg_replace('/\s+/u', ' ', (string)(wa_como_llego($db, $f['clave'], (int)$f['id'])['mensaje']['texto'] ?? '')), 0, 90, '…'),
-        'tipo' => $f['tipo'], 'nombre' => (string)$f['nombre'], 'tel' => strlen((string)$f['telefono']) > 6 ? substr($f['telefono'], 0, 3) . '··· ' . substr($f['telefono'], -3) : (string)$f['telefono'],
+        'tipo' => $f['tipo'], 'nombre' => wa_contacto_rotulo($f['nombre']), 'tel' => strlen((string)$f['telefono']) > 6 ? substr($f['telefono'], 0, 3) . '··· ' . substr($f['telefono'], -3) : (string)$f['telefono'],
         'estado' => (string)$f['estado'], 'detalle' => (string)($f['detalle'] ?? ''), 'hace' => (int)$f['hace'], 'hora' => $ahoraTz->modify('-' . max(0, (int)$f['hace']) . ' seconds')->format('g:i a'),
     ], array_slice($feed, 0, 15));
 
@@ -313,7 +314,7 @@ function wa_como_llego(PDO $db, string $tipo, int $id): ?array
         $estado = (string)$c['envio_estado'];
         $respuesta = $c['respuesta'] ? ['texto' => $c['respuesta'] === 'si' ? 'Sí' : 'No', 'hora' => $hora($c['h_resp'])] : null;
         $nota = $c['registrado_at'] ? 'Se unió a la red el ' . $hora($c['h_reg']) : ($c['baja_at'] ? 'Se dio de baja' : null);
-        $persona = ['nombre' => (string)$c['nombre'], 'telefono' => (string)$c['telefono']];
+        $persona = ['nombre' => wa_contacto_rotulo($c['nombre']), 'telefono' => (string)$c['telefono']];
         $tiempos = ['enviado' => $hora($c['h_env']), 'entregado' => $hora($c['h_ent']), 'leido' => $hora($c['h_lei'])];
         $error = $estado === 'error' ? (string)$c['error_detalle'] : null;
     } else {
@@ -349,8 +350,8 @@ function wa_como_llego(PDO $db, string $tipo, int $id): ?array
         $estado = (string)$m['estado'];
         $respuesta = null;
         $nota = implode(' · ', array_filter([$m['ocasion'] ? 'Ocasión: ' . $m['ocasion'] : '',
-                                             !empty($m['contacto_id']) ? 'Contacto subido (lista «' . $m['c_lista'] . '»)' : ''])) ?: null;
-        $persona = ['nombre' => (string)$m['nombre'], 'telefono' => (string)$m['telefono']];
+                                             !empty($m['contacto_id']) ? 'Contacto subido (base «' . $m['c_lista'] . '»)' : ''])) ?: null;
+        $persona = ['nombre' => wa_contacto_rotulo($m['nombre']), 'telefono' => (string)$m['telefono']];
         $tiempos = ['enviado' => $hora($m['h_env']), 'entregado' => $hora($m['h_ent']), 'leido' => $hora($m['h_lei'])];
         $error = $estado === 'error' ? trim(($m['error_codigo'] ? '(' . $m['error_codigo'] . ') ' : '') . (string)$m['error_detalle']) : null;
     }
@@ -889,7 +890,7 @@ function wa_procesar_webhook(PDO $db, array $payload): array
                 $r['estados'] += $st->rowCount();
                 if ($st->rowCount() > 0) continue;
                 // No está en wa_mensajes: es una invitación a un contacto o una prueba de plantilla
-                $r['estados'] += wa_contactos_estado_webhook($db, $tipo, $s['id'], $p['ts'] ?? time(), $p['d'] ?? null)
+                $r['estados'] += wa_contactos_estado_webhook($db, $tipo, $s['id'], $p['ts'] ?? time(), $p['d'] ?? null, $p['c'] ?? null)
                     ?: wa_prueba_aviso($db, $tipo, $s['id'], substr((string)($s['recipient_id'] ?? ''), -10), $p['c'] ?? null, $p['d'] ?? null);
             }
 

@@ -528,7 +528,7 @@ class WhatsappController extends Controller
         if ($datos['listo']) {
             $q = trim(mb_substr((string)($_GET['q'] ?? ''), 0, 60));
             $estado = (string)($_GET['estado'] ?? '');
-            $where = []; $p = [];
+            $where = ['1 = 1' . wa_sql_sin_depurar($db)]; $p = [];   // los depurados se ven en Mis bases
             if ($q !== '') { $where[] = '(c.nombre LIKE :q OR c.telefono LIKE :q2)'; $p['q'] = $p['q2'] = '%' . $q . '%'; }
             $filtros = [
                 'por_enviar' => "c.envio_estado = 'pendiente' AND c.baja_at IS NULL AND c.simpatizante_id IS NULL",
@@ -537,12 +537,14 @@ class WhatsappController extends Controller
             ];
             if (isset($filtros[$estado])) $where[] = $filtros[$estado];
             $st = $db->prepare('SELECT c.*, z.nombre AS zona_nombre FROM wa_contactos c LEFT JOIN zonas z ON z.id = c.zona_id'
-                . ($where ? ' WHERE ' . implode(' AND ', $where) : '') . ' ORDER BY COALESCE(c.respondio_at, c.enviado_at, c.created_at) DESC, c.id DESC LIMIT 100');
+                . ' WHERE ' . implode(' AND ', $where) . ' ORDER BY COALESCE(c.respondio_at, c.enviado_at, c.created_at) DESC, c.id DESC LIMIT 100');
             $st->execute($p);
             $datos += [
                 'resumen'    => wa_contactos_resumen($db),
                 'listas'     => $db->query("SELECT lista, COUNT(*) AS total, SUM(envio_estado = 'pendiente' AND baja_at IS NULL AND simpatizante_id IS NULL) AS por_enviar
-                                            FROM wa_contactos GROUP BY lista ORDER BY MIN(created_at) DESC")->fetchAll(\PDO::FETCH_ASSOC),
+                                            FROM wa_contactos c WHERE 1 = 1" . wa_sql_sin_depurar($db) . " GROUP BY lista ORDER BY MIN(created_at) DESC")->fetchAll(\PDO::FETCH_ASSOC),
+                'basesListo' => wa_bases_listo($db),
+                'invitarA'   => is_string($_GET['base'] ?? null) ? wa_base_nombre($db, $_GET['base']) : '',
                 'plantillas' => wa_contactos_plantillas($db, true),   // con las que aún no tienen su imagen o video
                 'ocultas'    => wa_contactos_plantillas_ocultas($db),
                 'colaPl'     => wa_contactos_cola_plantillas($db),
@@ -604,11 +606,13 @@ class WhatsappController extends Controller
         @set_time_limit(300);
         [$filas, $error] = wa_contactos_leer_archivo($f['tmp_name'], (string)$f['name']);
         if ($error) { Session::flash('error', $error); $this->redirigir('whatsapp/contactos'); }
-        $r = wa_contactos_importar($db, $filas, $lista);
+        $r = wa_contactos_importar($db, $filas, $lista, (string)$f['name'], Auth::id());
         if ($r['error']) { Session::flash('error', $r['error']); $this->redirigir('whatsapp/contactos'); }
-        Auditoria::registrar('wa_contactos_importados', "Lista \"$lista\": {$r['nuevos']} nuevos de {$r['filas']} filas");
-        Session::set('wa_importe', $r + ['lista' => $lista]);
-        Session::flash('ok', 'Se importaron ' . num($r['nuevos']) . ' contactos nuevos en la lista "' . $lista . '".');
+        Auditoria::registrar('wa_contactos_importados', "Base \"{$r['lista']}\": {$r['nuevos']} nuevos de {$r['filas']} filas");
+        Session::set('wa_importe', $r);
+        Session::flash($r['nuevos'] ? 'ok' : 'error', $r['nuevos']
+            ? ($r['nuevos'] === 1 ? 'Se importó 1 contacto nuevo' : 'Se importaron ' . num($r['nuevos']) . ' contactos nuevos') . ' en la base «' . $r['lista'] . '».'
+            : 'No entró ningún contacto nuevo en «' . $r['lista'] . '»: abajo ves por qué.');
         $this->redirigir('whatsapp/contactos');
     }
 
@@ -623,7 +627,7 @@ class WhatsappController extends Controller
         $filtros = ['lista' => (string)($_POST['lista'] ?? ''), 'zona_tipo' => (string)($_POST['zona_tipo'] ?? '')];
         $max = max(1, min(50000, (int)($_POST['cantidad'] ?? 200)));
         $n = wa_contactos_encolar($db, $plantilla, $filtros, $max);
-        Auditoria::registrar('wa_contactos_invitados', $plantilla['nombre'] . " · $n en cola" . ($filtros['lista'] ? ' · lista ' . $filtros['lista'] : ''));
+        Auditoria::registrar('wa_contactos_invitados', $plantilla['nombre'] . " · $n en cola" . ($filtros['lista'] ? ' · base ' . $filtros['lista'] : ''));
         $cupo = (new WhatsApp())->cupoHoy();
         Session::flash($n ? 'ok' : 'error', $n
             ? num($n) . ' invitaciones en cola con "' . $plantilla['nombre'] . '". ' . wa_ritmo_texto($db)
@@ -688,6 +692,246 @@ class WhatsappController extends Controller
         $this->volverAInvitar();
     }
 
+    /* ======================= Mis bases ======================= */
+
+    /** Las bases subidas, una por una, con sus cifras. Desde aquí se unen. */
+    public function bases(): void
+    {
+        Auth::requerirRol('direccion', 'coordinador');
+        $db = Database::conexion();
+        $datos = $this->comun('bases', 'WhatsApp · Mis bases');
+        $datos['listo'] = $datos['disponible'] && wa_bases_listo($db);
+        if ($datos['listo']) {
+            $datos += ['bases' => wa_bases_listar($db), 'previo' => Session::get('wa_unir') ?: []];
+            Session::set('wa_unir', null);
+        }
+        $this->vista('whatsapp/bases', $datos);
+    }
+
+    /** Lo que se está mirando de una base: [base, filtro, motivo, búsqueda, página]. Si la base ya no existe, vuelve a Mis bases. */
+    private function baseElegida(\PDO $db): array
+    {
+        $txt = fn(string $k) => is_string($_GET[$k] ?? null) ? trim(mb_substr($_GET[$k], 0, 80)) : '';
+        $base = wa_base($db, $txt('b'));
+        if (!$base) { Session::flash('error', 'Esa base ya no existe: se le cambió el nombre o se unió con otra.'); $this->redirigir('whatsapp/bases'); }
+        $filtro = in_array($txt('f'), ['funciona', 'comprobar', 'error', 'depurados', 'fuera'], true) ? $txt('f') : '';
+        return [$base, $filtro, $filtro === 'fuera' && isset(WA_FUERA[$txt('m')]) ? $txt('m') : '', $txt('q'), max(1, (int)$txt('p'))];
+    }
+
+    /** Una base por dentro: sus contactos, qué números sirven, los depurados y lo que no entró del archivo. */
+    public function base(): void
+    {
+        Auth::requerirRol('direccion', 'coordinador');
+        $db = Database::conexion();
+        $datos = $this->comun('bases', 'WhatsApp · Mis bases');
+        if (!$datos['disponible'] || !wa_bases_listo($db)) $this->redirigir('whatsapp/bases');
+        [$base, $filtro, $motivo, $q, $pagina] = $this->baseElegida($db);
+        $oculto = !$datos['esDireccion'];   // no ve celulares completos: tampoco los encuentra por pedazos
+        $datos += [
+            'base' => $base, 'filtro' => $filtro, 'motivo' => $motivo, 'q' => $q,
+            'lista' => $filtro === 'fuera' ? wa_base_fuera($db, $base['lista'], $motivo, $q, $pagina, $oculto) : wa_base_contactos($db, $base['lista'], $filtro, $q, $pagina, $oculto),
+            'borrador' => Session::get('wa_corregir') ?: [],
+        ];
+        Session::set('wa_corregir', null);
+        $this->vista('whatsapp/base', $datos);
+    }
+
+    /** Descarga una base (o el grupo que se está mirando) en CSV para Excel. Sirve para volver a subirla. Solo la dirección. */
+    public function basecsv(): void
+    {
+        Auth::requerirRol('direccion');
+        $db = Database::conexion();
+        if (!wa_bases_listo($db)) $this->redirigir('whatsapp/bases');
+        [$base, $filtro, $motivo, $q] = $this->baseElegida($db);
+        $r = $filtro === 'fuera' ? wa_base_fuera($db, $base['lista'], $motivo, $q, 0) : wa_base_contactos($db, $base['lista'], $filtro, $q, 0);
+        Auditoria::registrar('wa_base_descargada', 'Base "' . $base['lista'] . '"' . ($filtro ? " ($filtro)" : '') . ': ' . $r['total'] . ' filas');
+        $nombre = trim(preg_replace('/[^a-z0-9]+/', '_', mb_strtolower(wa_contactos_normal($base['lista']))), '_') ?: 'base';
+        header('Content-Type: text/csv; charset=utf-8');
+        header('Content-Disposition: attachment; filename="' . $nombre . ($filtro ? "_$filtro" : '') . '.csv"');
+        $out = fopen('php://output', 'w');
+        fwrite($out, "\xEF\xBB\xBF");   // para que Excel lea las tildes
+        // Un texto que empieza por = + - @ Excel lo tomaría como una fórmula
+        $fila = fn(array $v) => fputcsv($out, array_map(fn($x) => preg_match('/^[=+\-@\t\r]/', (string)$x) ? "'" . $x : (string)$x, $v), ';', '"', '');
+        if ($filtro === 'fuera') {
+            $fila(['Nombre', 'Celular', 'Por qué no entró', 'Archivo']);
+            foreach ($r['filas'] as $f) $fila([$f['nombre'], $f['telefono'], $f['porque'], $f['archivo']]);
+        } else {
+            $fila(['Nombre', 'Celular', 'Cédula', 'Ubicación', 'Dirección', 'Zona de origen', 'Estado del número', 'Situación', 'Vino de']);
+            foreach ($r['filas'] as $c) {
+                $fila([$c['nombre'], $c['telefono'], $c['documento'], $c['zona_nombre'] ?: $c['ubicacion'], $c['direccion'], $c['zona_tipo'],
+                       WA_NUMEROS[$c['numero']][0], wa_contacto_situacion($c)[0], $c['lista_origen'] ?: $c['lista']]);
+            }
+        }
+        fclose($out);
+        exit;
+    }
+
+    /** Permiso y conexión para una acción de Mis bases (solo dirección, POST). */
+    private function accionBase(): \PDO
+    {
+        $this->accion('whatsapp/bases');
+        $db = Database::conexion();
+        if (!wa_bases_listo($db)) { Session::flash('error', 'Primero pulsa "Actualizar plataforma" en la Vista rápida.'); $this->redirigir('whatsapp/bases'); }
+        return $db;
+    }
+
+    /** Un texto que llega del formulario. */
+    private function texto(string $clave, int $max = 150): string
+    {
+        return is_string($_POST[$clave] ?? null) ? trim(mb_substr($_POST[$clave], 0, $max)) : '';
+    }
+
+    /** Vuelve a la base en la misma vista: con su filtro, búsqueda y página. */
+    private function volverABase(string $lista): void
+    {
+        header('Location: ' . url_con('whatsapp/base', ['b' => $lista, 'f' => $this->texto('f', 20), 'm' => $this->texto('m', 20), 'q' => $this->texto('q', 80), 'p' => $this->texto('p', 6)]));
+        exit;
+    }
+
+    /** Vuelve a abrir la ventana de corregir con lo que se escribió y qué hay que cambiar. */
+    private function corregirOtraVez(string $ruta, string $error, string $lista): void
+    {
+        Session::set('wa_corregir', ['ruta' => $ruta, 'nombre' => $this->texto('nombre'), 'telefono' => $this->texto('telefono', 40), 'error' => $error]);
+        $this->volverABase($lista);
+    }
+
+    /** POST: junta las bases marcadas en una sola. */
+    public function unirbases(): void
+    {
+        $db = $this->accionBase();
+        $listas = array_values(array_filter((array)($_POST['bases'] ?? []), 'is_string'));
+        $nombre = $this->texto('nombre', 80);
+        [$n, $error] = wa_bases_unir($db, $listas, $nombre);
+        if ($error) {
+            Session::flash('error', $error);
+            Session::set('wa_unir', ['bases' => $listas, 'nombre' => $nombre]);
+            $this->redirigir('whatsapp/bases');
+        }
+        $nombre = wa_base_nombre($db, $nombre);
+        Auditoria::registrar('wa_bases_unidas', count($listas) . ' bases en "' . $nombre . "\": $n contactos");
+        Session::flash('ok', 'Listo: las ' . count($listas) . ' bases quedaron en una sola, «' . $nombre . '», con ' . num($n) . ' contactos y ningún número repetido.');
+        header('Location: ' . url_con('whatsapp/base', ['b' => $nombre]));
+        exit;
+    }
+
+    /** POST: devuelve los contactos de una base unida a sus bases originales. */
+    public function separarbase(): void
+    {
+        $db = $this->accionBase();
+        $lista = wa_base_nombre($db, $this->texto('b', 80));
+        [$origenes, $error] = wa_base_separar($db, $lista);
+        if ($error) { Session::flash('error', $error); $this->volverABase($lista); }
+        Auditoria::registrar('wa_base_separada', '"' . $lista . '" en ' . count($origenes) . ' bases');
+        Session::flash('ok', 'Listo: cada contacto volvió a su base (' . implode(', ', $origenes) . ').');
+        $this->redirigir('whatsapp/bases');
+    }
+
+    /** POST: cambia el nombre de una base. */
+    public function renombrarbase(): void
+    {
+        $db = $this->accionBase();
+        $lista = wa_base_nombre($db, $this->texto('b', 80));
+        $nuevo = $this->texto('nombre', 80);
+        if ($error = wa_base_renombrar($db, $lista, $nuevo)) { Session::flash('error', $error); $this->volverABase($lista); }
+        $nuevo = wa_base_nombre($db, $nuevo);
+        Auditoria::registrar('wa_base_renombrada', "\"$lista\" ahora es \"$nuevo\"");
+        Session::flash('ok', 'Listo: la base ahora se llama «' . $nuevo . '».');
+        $this->volverABase($nuevo);
+    }
+
+    /** POST: aparta de la base los números con error (se pueden restaurar). */
+    public function depurarbase(): void
+    {
+        $db = $this->accionBase();
+        $lista = wa_base_nombre($db, $this->texto('b', 80));
+        $tipos = array_values(array_filter((array)($_POST['tipos'] ?? []), 'is_string'));
+        $n = wa_base_depurar($db, $lista, $tipos);
+        if ($n) Auditoria::registrar('wa_base_depurada', '"' . $lista . "\": $n números con error apartados");
+        Session::flash($n ? 'ok' : 'error', $n
+            ? ($n === 1 ? 'Listo: 1 número con error quedó' : 'Listo: ' . num($n) . ' números con error quedaron') . ' fuera de la base. Están en «Depurados», por si necesitas restaurar alguno.'
+            : 'Marca qué números quieres depurar.');
+        unset($_POST['f'], $_POST['q'], $_POST['p']);
+        $this->volverABase($lista);
+    }
+
+    /** POST: devuelve a la base todos sus depurados. */
+    public function restaurarbase(): void
+    {
+        $db = $this->accionBase();
+        $lista = wa_base_nombre($db, $this->texto('b', 80));
+        $n = wa_base_restaurar($db, $lista);
+        Auditoria::registrar('wa_base_restaurada', '"' . $lista . "\": $n contactos restaurados");
+        Session::flash('ok', $n === 1 ? '1 contacto volvió a la base.' : num($n) . ' contactos volvieron a la base.');
+        unset($_POST['f'], $_POST['q'], $_POST['p']);
+        $this->volverABase($lista);
+    }
+
+    /** POST: deja por invitar otra vez a quienes no les llegó por un motivo que no es su número. */
+    public function reintentarbase(): void
+    {
+        $db = $this->accionBase();
+        $lista = wa_base_nombre($db, $this->texto('b', 80));
+        $n = wa_base_reintentar($db, $lista);
+        Auditoria::registrar('wa_base_reintentar', '"' . $lista . "\": $n contactos por invitar otra vez");
+        Session::flash($n ? 'ok' : 'error', $n
+            ? ($n === 1 ? '1 contacto quedó' : num($n) . ' contactos quedaron') . ' por invitar otra vez. Aún no se les envía nada: ponlos en cola en «Contactos por invitar».'
+            : 'No hay contactos para volver a invitar en esta base.');
+        $this->volverABase($lista);
+    }
+
+    /** POST: corrige, aparta o restaura a un contacto. */
+    public function contactobase(string $id = '0'): void
+    {
+        $db = $this->accionBase();
+        $lista = wa_base_nombre($db, $this->texto('b', 80));
+        $que = $this->texto('que', 12);
+        if ($que === 'corregir') {
+            $error = wa_contacto_corregir($db, (int)$id, $this->texto('nombre'), $this->texto('telefono', 40));
+            if ($error) $this->corregirOtraVez('contactobase/' . (int)$id, $error, $lista);
+            Auditoria::registrar('wa_contacto_corregido', 'Contacto #' . (int)$id);
+            Session::flash('ok', 'Contacto corregido.');
+        } elseif ($que === 'restaurar') {
+            $ok = wa_contacto_restaurar($db, (int)$id);
+            if ($ok) Auditoria::registrar('wa_contacto_restaurado', 'Contacto #' . (int)$id);
+            Session::flash($ok ? 'ok' : 'error', $ok ? 'El contacto volvió a la base.' : 'Ese contacto ya no está en Depurados.');
+        } elseif ($que === 'quitar') {
+            $ok = wa_contactos_depurar($db, [(int)$id], 'manual') > 0;
+            if ($ok) Auditoria::registrar('wa_contacto_apartado', 'Contacto #' . (int)$id);
+            Session::flash($ok ? 'ok' : 'error', $ok ? 'El contacto quedó en «Depurados»: no recibe mensajes y lo puedes restaurar.' : 'Ese contacto ya no está en la base.');
+        }
+        $this->volverABase($lista);
+    }
+
+    /** POST: corrige y agrega una fila del archivo que no entró, o la descarta. */
+    public function filafuera(string $id = '0'): void
+    {
+        $db = $this->accionBase();
+        $lista = wa_base_nombre($db, $this->texto('b', 80));
+        if ($this->texto('que', 12) === 'descartar') {
+            $ok = wa_fuera_descartar($db, (int)$id);
+            Session::flash($ok ? 'ok' : 'error', $ok ? 'Fila descartada.' : 'Esa fila ya no está.');
+            $this->volverABase($lista);
+        }
+        [$contacto, $error] = wa_fuera_corregir($db, (int)$id, $this->texto('nombre'), $this->texto('telefono', 40));
+        if ($error) $this->corregirOtraVez('filafuera/' . (int)$id, $error, $lista);
+        Auditoria::registrar('wa_contacto_agregado', "Contacto #$contacto · corregido de un archivo");
+        Session::flash('ok', 'Corregido: ya está en la base.');
+        $this->volverABase($lista);
+    }
+
+    /** POST: borra el historial de un archivo subido y sus filas que no entraron (los contactos no se tocan). */
+    public function borrarcarga(string $id = '0'): void
+    {
+        $db = $this->accionBase();
+        $lista = wa_base_nombre($db, $this->texto('b', 80));
+        $ok = wa_carga_borrar($db, (int)$id);
+        if ($ok) Auditoria::registrar('wa_carga_borrada', 'Historial del archivo #' . (int)$id . ' de "' . $lista . '"');
+        Session::flash($ok ? 'ok' : 'error', $ok ? 'Se borró el historial de ese archivo. Los contactos siguen igual.' : 'Ese archivo ya no está en el historial.');
+        if (!wa_base_existe($db, $lista)) $this->redirigir('whatsapp/bases');
+        unset($_POST['f'], $_POST['m'], $_POST['q'], $_POST['p']);
+        $this->volverABase($lista);
+    }
+
     /* ================= Envíos masivos ================= */
 
     /** Lista de envíos masivos con su avance. */
@@ -715,6 +959,8 @@ class WhatsappController extends Controller
         $datos['campanasListas'] = $datos['disponible'] && $wa->campanasDisponible();
         if ($datos['campanasListas']) {
             $cat = new \Models\Catalogo();
+            // Desde Mis bases se llega con la base ya elegida
+            $base = is_string($_GET['lista'] ?? null) ? wa_base_nombre($db, $_GET['lista']) : '';
             $datos += [
                 'plantillas'  => wa_plantillas_para_envio($db),
                 'ocultas'     => wa_campana_plantillas_ocultas($db),
@@ -730,7 +976,7 @@ class WhatsappController extends Controller
                 'promotores'  => $db->query(
                     "SELECT s.id, s.nombre, COUNT(i.id) AS invitados FROM simpatizantes s JOIN simpatizantes i ON i.referido_por = s.id
                      GROUP BY s.id, s.nombre ORDER BY invitados DESC, s.nombre LIMIT 300")->fetchAll(\PDO::FETCH_ASSOC),
-                'previo'      => Session::get('wa_campana_borrador') ?? [],
+                'previo'      => Session::get('wa_campana_borrador') ?? ($base !== '' ? ['filtros' => ['base' => 'contactos', 'lista' => $base]] : []),
             ];
             Session::set('wa_campana_borrador', null);
         }

@@ -86,7 +86,7 @@ class WhatsApp extends Model
         // También los envíos masivos a contactos subidos
         $conContactos = wa_campana_contactos_listo($this->db);
         return $this->consultar(
-            "SELECT m.error_codigo, m.error_detalle, m.error_at, m.plantilla, " . ($conContactos ? 'COALESCE(s.nombre, c.nombre)' : 's.nombre') . " AS nombre, o.nombre AS ocasion
+            "SELECT m.error_codigo, m.error_detalle, m.error_at, m.plantilla, " . ($conContactos ? "COALESCE(s.nombre, NULLIF(c.nombre, ''), 'Número corregido')" : 's.nombre') . " AS nombre, o.nombre AS ocasion
              FROM wa_mensajes m " . ($conContactos
                 ? 'LEFT JOIN simpatizantes s ON s.id = m.simpatizante_id LEFT JOIN wa_contactos c ON c.id = m.contacto_id'
                 : 'JOIN simpatizantes s ON s.id = m.simpatizante_id') . "

@@ -150,6 +150,7 @@ function datos_eliminar_simpatizante(PDO $db, int $id): ?string
         if (esquema_tiene($db, 'wa_mensajes'))        $ej('DELETE FROM wa_mensajes WHERE simpatizante_id = :id', ['id' => $id]);
         if (esquema_tiene($db, 'wa_entrantes'))       $ej('DELETE FROM wa_entrantes WHERE simpatizante_id = :id OR telefono = :t', ['id' => $id, 't' => $s['telefono']]);
         if (esquema_tiene($db, 'wa_pruebas'))         $ej('DELETE FROM wa_pruebas WHERE telefono = :t', ['t' => $s['telefono']]);
+        if (esquema_tiene($db, 'wa_cargas_fuera'))    $ej('DELETE FROM wa_cargas_fuera WHERE telefono = :t', ['t' => $s['telefono']]);
         if (esquema_tiene($db, 'wa_contactos')) {
             $st = $db->prepare('SELECT id FROM wa_contactos WHERE simpatizante_id = :id OR telefono = :t');
             $st->execute(['id' => $id, 't' => (string)$s['telefono']]);
@@ -169,14 +170,18 @@ function datos_eliminar_simpatizante(PDO $db, int $id): ?string
     return $s['nombre'];
 }
 
-/** Borra la ficha de un contacto subido, sus mensajes masivos (también los que esperaban en la cola) y las pruebas a su celular. */
+/**
+ * Borra la ficha de un contacto subido, sus mensajes masivos (también los que esperaban en la cola), las pruebas a su
+ * celular y las filas con su celular que no entraron de los archivos subidos (repetidas o que ya estaban en otra base).
+ */
 function datos_borrar_contacto(PDO $db, int $id): void
 {
     if (esquema_tiene($db, 'wa_mensajes', 'contacto_id')) $db->prepare('DELETE FROM wa_mensajes WHERE contacto_id = :id')->execute(['id' => $id]);
-    if (esquema_tiene($db, 'wa_pruebas')) {
-        $st = $db->prepare('SELECT telefono FROM wa_contactos WHERE id = :id');
-        $st->execute(['id' => $id]);
-        $db->prepare('DELETE FROM wa_pruebas WHERE telefono = :t')->execute(['t' => (string)$st->fetchColumn()]);
+    $st = $db->prepare('SELECT telefono FROM wa_contactos WHERE id = :id');
+    $st->execute(['id' => $id]);
+    $tel = (string)$st->fetchColumn();
+    foreach (['wa_pruebas', 'wa_cargas_fuera'] as $tabla) {
+        if ($tel !== '' && esquema_tiene($db, $tabla)) $db->prepare("DELETE FROM $tabla WHERE telefono = :t")->execute(['t' => $tel]);
     }
     $db->prepare('DELETE FROM wa_contactos WHERE id = :id')->execute(['id' => $id]);
 }
