@@ -241,8 +241,8 @@ $filtrosEstado = ['' => 'Todos', 'por_enviar' => 'Por enviar', 'en_cola' => 'En 
 <div class="grid g2" style="margin-top:14px">
   <section class="card card-form">
     <h3>1. Subir una base de contactos</h3>
-    <p class="muted small" style="margin-bottom:10px;line-height:1.6">Excel (.xlsx) o CSV. La primera fila debe tener los títulos: <b>Nombre</b> y <b>Celular</b> son obligatorios;
-      también se leen <b>Cédula</b>, <b>Ubicación</b> (barrio o vereda), <b>Dirección</b> y <b>Zona de origen</b> (urbana o rural). Un contacto por celular.</p>
+    <p class="muted small" style="margin-bottom:10px;line-height:1.6">Excel (.xlsx) o CSV. La primera fila debe tener los títulos: <b>Nombre</b> y <b>Celular</b> son obligatorios
+      (también sirven en inglés: <b>Name</b> y <b>Phone</b>); además se leen <b>Cédula</b>, <b>Ubicación</b> (barrio o vereda), <b>Dirección</b> y <b>Zona de origen</b> (urbana o rural). Un contacto por celular.</p>
     <form method="post" action="<?= url('whatsapp/importarcontactos') ?>" enctype="multipart/form-data">
       <?= \Core\Csrf::campo() ?>
       <div class="form-grid">
