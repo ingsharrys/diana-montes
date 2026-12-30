@@ -523,6 +523,43 @@ function wa_campana_etapas(?string $cambios): array
     return is_array($e) ? array_values(array_filter($e, fn($x) => is_array($x) && !empty($x['hasta']))) : [];
 }
 
+/** ¿Ya se puede escribir a mano la cifra de «Enviados» de un envío? (hace falta "Actualizar plataforma") */
+function wa_campana_enviados_listo(PDO $db): bool
+{
+    return wa_campanas_disponible($db) && esquema_tiene($db, 'wa_campanas', 'enviados_manual');
+}
+
+/** Un envío con los enviados que cuenta la plataforma ('sistema') y la cifra escrita a mano, si tiene. null si no existe. */
+function wa_campana_enviados(PDO $db, int $id): ?array
+{
+    $st = $db->prepare('SELECT c.id, c.nombre, c.enviados_manual,
+                               (SELECT COUNT(*) FROM wa_mensajes m WHERE m.ocasion_id = c.ocasion_id AND m.enviado_at IS NOT NULL) AS sistema
+                        FROM wa_campanas c WHERE c.id = :id');
+    $st->execute(['id' => $id]);
+    $c = $st->fetch(PDO::FETCH_ASSOC);
+    if (!$c) return null;
+    $c['sistema'] = (int)$c['sistema'];
+    $c['enviados_manual'] = $c['enviados_manual'] === null ? null : (int)$c['enviados_manual'];
+    return $c;
+}
+
+/**
+ * Escribe a mano la cifra de «Enviados» de un envío; con null vuelve a la que cuenta la plataforma.
+ * Solo cambia lo que muestra esa columna: la cola, el avance y los porcentajes siguen con lo que salió de verdad.
+ */
+function wa_campana_enviados_poner(PDO $db, int $id, ?int $n): void
+{
+    $db->prepare('UPDATE wa_campanas SET enviados_manual = :n WHERE id = :id')->execute(['n' => $n, 'id' => $id]);
+}
+
+/** Una cantidad escrita por una persona: "4738", "4.738", "4,738" o "4 738". null si no es un número entero de hasta 9 cifras. */
+function wa_cantidad(string $texto): ?int
+{
+    $texto = trim((string)preg_replace('/\s+/u', ' ', $texto));
+    if (!preg_match('/^(?:\d{1,9}|\d{1,3}(?:[., ]\d{3}){1,2})$/D', $texto)) return null;
+    return (int)preg_replace('/\D/', '', $texto);
+}
+
 /** Texto libre de un envío (variable texto_campana): el de ahora o, si el mensaje ya salió, el que llevaba en ese momento. */
 function wa_campana_texto(PDO $db, int $id, ?string $salio = null): string
 {

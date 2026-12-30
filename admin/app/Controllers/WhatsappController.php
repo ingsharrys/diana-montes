@@ -943,6 +943,7 @@ class WhatsappController extends Controller
         $datos['campanasListas'] = $datos['disponible'] && $wa->campanasDisponible();
         if ($datos['campanasListas']) {
             $datos += ['pausaLista' => wa_campana_pausa_lista(Database::conexion()),
+                       'enviadosListo' => wa_campana_enviados_listo(Database::conexion()), 'envioCambiado' => (int)Session::flash('envio'),
                        'campanas' => $wa->campanas(), 'respuestas' => $wa->respuestasPorCampana(), 'cupo' => $wa->cupoHoy(),
                        'conversemos' => $wa->conversemosPorCampana(), 'conversaciones' => $wa->conversemosRecientes()];
         }
@@ -1161,6 +1162,35 @@ class WhatsappController extends Controller
             : "«{$c['nombre']}» queda en pausa: cuando pulses Reanudar, " . ($c['estado'] === 'programada' ? "saldrá con «{$plantilla['nombre']}»."
                 : 'a ' . $this->personas($c['faltan']) . ($c['faltan'] === 1 ? ' que falta le llegará' : ' que faltan les llegará') . " «{$plantilla['nombre']}».")));
         $this->redirigir('whatsapp/campanas');
+    }
+
+    /** POST: escribe a mano la cifra de «Enviados» de un envío, o vuelve a la que cuenta la plataforma. */
+    public function enviadoscampana(string $id = '0'): void
+    {
+        $this->accion('whatsapp/campanas');
+        $db = Database::conexion();
+        $listo = wa_campana_enviados_listo($db);
+        $c = $listo ? wa_campana_enviados($db, (int)$id) : null;
+        $texto  = $this->texto('enviados', 20);
+        $volver = !empty($_POST['automatico']) || $texto === '';
+        $n      = $volver ? null : wa_cantidad($texto);
+        $error  = match (true) {
+            !$listo => 'Para cambiar los enviados a mano, primero pulsa «Actualizar plataforma» en la Vista rápida.',
+            !$c     => 'Ese envío ya no existe.',
+            !$volver && $n === null => 'No se cambiaron los enviados: escribe solo el número, sin letras ni decimales. Por ejemplo: 4738.',
+            default => null,
+        };
+        if ($error) { Session::flash('error', $error); $this->redirigir('whatsapp/campanas'); }
+
+        // Guardar sin tocar el número no lo deja fijo: si el envío va saliendo, sigue subiendo solo
+        if ($volver || $n !== wa_cantidad($this->texto('mostrado', 20))) {
+            if ($n === $c['sistema']) $n = null;   // es la misma cuenta de la plataforma: no hay nada que escribir a mano
+            wa_campana_enviados_poner($db, (int)$c['id'], $n);
+            $cifra = fn(?int $x): string => $x === null ? num($c['sistema']) . ' de la plataforma' : num($x) . ' a mano';
+            Auditoria::registrar('wa_campana_enviados', "#{$c['id']} {$c['nombre']} · {$cifra($c['enviados_manual'])} → {$cifra($n)}");
+            Session::flash('envio', (string)$c['id']);
+        }
+        $this->redirigir('whatsapp/campanas#envio-' . (int)$c['id']);
     }
 
     /** Cancela un envío: lo que aún no salió, ya no sale. */
