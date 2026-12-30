@@ -17,6 +17,7 @@ $base = url('tareas/ver/' . (int)$tarea['id']) . (defined('USE_REWRITE') && USE_
       <tr><td class="muted">Creada por</td><td><?= e((string)$tarea['creador']) ?> · <?= fecha_co($tarea['created_at']) ?></td></tr>
     </table>
     <?php if ($tarea['descripcion']): ?><p style="margin-top:10px;white-space:pre-line"><?= e($tarea['descripcion']) ?></p><?php endif; ?>
+    <?php if ($edita): ?>
     <form method="post" action="<?= url('tareas/estado/' . (int)$tarea['id']) ?>" class="toolbar" style="margin-top:12px">
       <?= \Core\Csrf::campo() ?>
       <?php if ($tarea['estado'] === 'abierta'): ?>
@@ -26,6 +27,7 @@ $base = url('tareas/ver/' . (int)$tarea['id']) . (defined('USE_REWRITE') && USE_
         <button class="btn btn-ghost btn-mini" name="estado" value="abierta" type="submit">Reabrir</button>
       <?php endif; ?>
     </form>
+    <?php endif; ?>
   </section>
 
   <section class="card">
@@ -36,7 +38,7 @@ $base = url('tareas/ver/' . (int)$tarea['id']) . (defined('USE_REWRITE') && USE_
         <span class="muted small"><?= e($txt) ?></span><b><?= num($conteo[$k]) ?></b></a>
       <?php endforeach; ?>
     </div>
-    <?php if ($conteo['hecha']): ?>
+    <?php if ($edita && $conteo['hecha']): ?>
     <form method="post" action="<?= url('tareas/validartodas/' . (int)$tarea['id']) ?>" style="margin-top:12px" onsubmit="return confirm('¿Validar <?= (int)$conteo['hecha'] === 1 ? 'el reporte pendiente' : 'los ' . (int)$conteo['hecha'] . ' reportes pendientes' ?>? Cada persona sumará sus puntos.')">
       <?= \Core\Csrf::campo() ?>
       <button class="btn btn-primary" type="submit">✓ <?= (int)$conteo['hecha'] === 1 ? 'Validar el reporte por validar' : 'Validar los ' . (int)$conteo['hecha'] . ' reportes por validar' ?></button>
@@ -49,7 +51,7 @@ $base = url('tareas/ver/' . (int)$tarea['id']) . (defined('USE_REWRITE') && USE_
   <h3>Personas <?= $filtro ? '· ' . e(ASIGNACION_ESTADOS[$filtro][0] ?? '') . ' <a class="small" href="' . e(url('tareas/ver/' . (int)$tarea['id'])) . '">ver todas</a>' : '' ?></h3>
   <div class="tbl-wrap">
   <table>
-    <tr><th>Nombre</th><th>Zona</th><th>Papel</th><th>Estado</th><th style="text-align:right">Reportó</th><th>Comentario</th><th></th></tr>
+    <tr><th>Nombre</th><th>Zona</th><th>Papel</th><th>Estado</th><th style="text-align:right">Reportó</th><th>Comentario</th><?php if ($edita): ?><th></th><?php endif; ?></tr>
     <?php if (!$asignaciones): ?><tr><td colspan="7" class="muted" style="text-align:center;padding:20px"><?= $tarea['alcance'] === 'abierta' ? 'Aún nadie se ha apuntado.' : 'Nadie en este estado.' ?></td></tr><?php endif; ?>
     <?php foreach ($asignaciones as $a): $est = ASIGNACION_ESTADOS[$a['estado']]; ?>
     <tr>
@@ -60,6 +62,7 @@ $base = url('tareas/ver/' . (int)$tarea['id']) . (defined('USE_REWRITE') && USE_
       <td><span class="tag tag-<?= ['gris' => 'grey', 'azul' => 'blue', 'oro' => 'gold', 'verde' => 'green', 'rojo' => 'red'][$est[1]] ?>"><?= e($est[0]) ?></span></td>
       <td style="text-align:right"><?= $a['resultado'] !== null ? num((int)$a['resultado']) : '—' ?></td>
       <td class="small" style="max-width:280px"><?= e((string)$a['nota']) ?></td>
+      <?php if ($edita): ?>
       <td style="white-space:nowrap">
         <?php if (in_array($a['estado'], ['hecha', 'no_valida', 'validada'], true)): ?>
         <form method="post" action="<?= url('tareas/validar/' . (int)$a['id']) ?>" style="display:inline-flex;gap:6px">
@@ -69,6 +72,7 @@ $base = url('tareas/ver/' . (int)$tarea['id']) . (defined('USE_REWRITE') && USE_
         </form>
         <?php endif; ?>
       </td>
+      <?php endif; ?>
     </tr>
     <?php endforeach; ?>
   </table>

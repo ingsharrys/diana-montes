@@ -11,7 +11,7 @@ $val = fn($k) => e((string)($x[$k] ?? ''));
 $tipoSel = $x['tipo'] ?? 'voluntario';
 $totalPagos = count(array_filter($lista, fn($c) => $c['tipo'] === 'pago'));
 ?>
-<div class="grid g2" style="margin-top:14px;align-items:start">
+<div class="grid<?= $edita ? ' g2' : '' ?>" style="margin-top:14px;align-items:start">
   <section class="card">
     <h3>Equipo de trabajo <span class="tag tag-grey"><?= num(count($lista)) ?></span></h3>
     <form class="toolbar" method="get" action="<?= url('organizacion/colaboradores') ?>">
@@ -27,11 +27,11 @@ $totalPagos = count(array_filter($lista, fn($c) => $c['tipo'] === 'pago'));
       <button class="btn btn-ghost btn-mini" type="submit">Filtrar</button>
     </form>
     <?php if (!$lista): ?>
-      <p class="muted vacio">Aún no hay colaboradores con ese filtro. Agrégalos con el formulario.</p>
+      <p class="muted vacio">Aún no hay colaboradores con ese filtro.<?= $edita ? ' Agrégalos con el formulario.' : '' ?></p>
     <?php else: ?>
     <div class="tbl-wrap">
     <table class="cola">
-      <tr><th>Persona</th><th>Rol</th><th>Tipo</th><?php if ($verDinero): ?><th style="text-align:right">Pago</th><th style="text-align:right">Pagado</th><?php endif; ?><th></th></tr>
+      <tr><th>Persona</th><th>Rol</th><th>Tipo</th><?php if ($verDinero): ?><th style="text-align:right">Pago</th><th style="text-align:right">Pagado</th><?php endif; ?><?php if ($edita): ?><th></th><?php endif; ?></tr>
       <?php foreach ($lista as $c): ?>
       <tr>
         <td><b><?= e($c['nombre']) ?></b><br><span class="muted small"><?= $c['telefono'] ? e($c['telefono']) : 'sin celular' ?><?= $c['zona'] ? ' · ' . e($c['zona']) : '' ?></span></td>
@@ -41,6 +41,7 @@ $totalPagos = count(array_filter($lista, fn($c) => $c['tipo'] === 'pago'));
         <td style="text-align:right" class="small"><?= $c['valor'] ? pesos((float)$c['valor']) . '<br><span class="muted">' . e(O::PERIODOS[$c['periodicidad']][0] ?? '') . '</span>' : '—' ?></td>
         <td style="text-align:right" class="small"><?= (float)$c['pagado'] ? pesos((float)$c['pagado']) . '<br><span class="muted">último ' . e(date('d/m', strtotime($c['ultimo_pago']))) . '</span>' : '—' ?></td>
         <?php endif; ?>
+        <?php if ($edita): ?>
         <td style="white-space:nowrap">
           <a class="btn btn-ghost btn-mini" href="<?= url_con('organizacion/colaboradores', ['editar' => $c['id']] + $filtro) ?>">Editar</a>
           <?php if ($verDinero && $c['tipo'] === 'pago'): ?>
@@ -56,6 +57,7 @@ $totalPagos = count(array_filter($lista, fn($c) => $c['tipo'] === 'pago'));
             </form></details>
           <?php endif; ?>
         </td>
+        <?php endif; ?>
       </tr>
       <?php endforeach; ?>
     </table>
@@ -63,6 +65,7 @@ $totalPagos = count(array_filter($lista, fn($c) => $c['tipo'] === 'pago'));
     <?php endif; ?>
   </section>
 
+  <?php if ($edita): ?>
   <section class="card card-form" id="form">
     <h3><?= !empty($editar) ? 'Editar colaborador' : 'Agregar colaborador' ?></h3>
     <form method="post" action="<?= url('organizacion/guardarcolaborador/' . (int)($editar['id'] ?? 0)) ?>" novalidate>
@@ -115,6 +118,7 @@ $totalPagos = count(array_filter($lista, fn($c) => $c['tipo'] === 'pago'));
       </form>
     <?php endif; ?>
   </section>
+  <?php endif; ?>
 </div>
 
 <?php if ($verDinero && $pagos): ?>
@@ -122,11 +126,11 @@ $totalPagos = count(array_filter($lista, fn($c) => $c['tipo'] === 'pago'));
   <h3>Últimos pagos</h3>
   <div class="tbl-wrap">
   <table class="cola">
-    <tr><th>Fecha</th><th>Colaborador</th><th>Concepto</th><th>Medio</th><th style="text-align:right">Valor</th><th></th></tr>
+    <tr><th>Fecha</th><th>Colaborador</th><th>Concepto</th><th>Medio</th><th style="text-align:right">Valor</th><?php if ($edita): ?><th></th><?php endif; ?></tr>
     <?php foreach ($pagos as $p): ?>
     <tr><td><?= e(date('d/m/Y', strtotime($p['fecha']))) ?></td><td><b><?= e($p['nombre']) ?></b></td><td class="small"><?= e($p['concepto'] ?? '') ?></td>
       <td class="small"><?= e($p['medio'] ?? '') ?></td><td style="text-align:right"><b><?= pesos((float)$p['valor']) ?></b></td>
-      <td><form method="post" action="<?= url('organizacion/borrar/pago/' . (int)$p['id']) ?>" onsubmit="return confirm('¿Eliminar este pago?')"><?= \Core\Csrf::campo() ?><button class="btn btn-ghost btn-mini" type="submit" aria-label="Eliminar pago">✕</button></form></td></tr>
+      <?php if ($edita): ?><td><form method="post" action="<?= url('organizacion/borrar/pago/' . (int)$p['id']) ?>" onsubmit="return confirm('¿Eliminar este pago?')"><?= \Core\Csrf::campo() ?><button class="btn btn-ghost btn-mini" type="submit" aria-label="Eliminar pago">✕</button></form></td><?php endif; ?></tr>
     <?php endforeach; ?>
   </table>
   </div>

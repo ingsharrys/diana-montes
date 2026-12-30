@@ -9,7 +9,7 @@
     <a class="btn btn-mini <?= $dias === $d ? 'btn-primary' : 'btn-ghost' ?>" href="<?= e(url('whatsapp') . $sep . 'd=' . $d) ?>"><?= $etq ?></a>
   <?php endforeach; ?>
   <span class="spacer"></span>
-  <?php if ($esDireccion): ?>
+  <?php if ($edita): ?>
   <form method="post" action="<?= url('whatsapp/procesar') ?>">
     <?= \Core\Csrf::campo() ?>
     <button class="btn btn-gold btn-mini" type="submit" title="Encola los saludos de hoy y envía la cola sin esperar al proceso automático">▶ Enviar ahora</button>
@@ -52,7 +52,7 @@
 <section class="card" style="margin-top:16px">
   <h3>Por ocasión</h3>
   <?php if (!$ocasiones): ?>
-    <p class="muted vacio">Todavía no hay mensajes. Activa ocasiones en la pestaña <a href="<?= url('whatsapp/ocasiones') ?>">Ocasiones</a>.</p>
+    <p class="muted vacio">Todavía no hay mensajes.<?php if ($edita): ?> Activa ocasiones en la pestaña <a href="<?= url('whatsapp/ocasiones') ?>">Ocasiones</a>.<?php endif; ?></p>
   <?php else: ?>
   <div class="tbl-wrap"><table>
     <tr><th>Ocasión</th><th style="text-align:right">En cola</th><th style="text-align:right">Enviados</th><th style="text-align:right">Entregados</th>

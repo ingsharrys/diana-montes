@@ -13,10 +13,10 @@
   </p>
   <div class="tbl-wrap">
   <table class="cola">
-    <tr><th>Ocasión</th><th>Cuándo</th><th style="text-align:right">Le llegaría a</th><th>Plantilla</th><th>Activa</th><?php if ($esDireccion): ?><th></th><?php endif; ?></tr>
+    <tr><th>Ocasión</th><th>Cuándo</th><th style="text-align:right">Le llegaría a</th><th>Plantilla</th><th>Activa</th><?php if ($edita): ?><th></th><?php endif; ?></tr>
     <?php foreach ($ocasiones as $o): $fid = 'fo' . (int)$o['id'];
       $deFecha = !empty($o['fecha_especial_id']);   // saludo de una fecha especial: se configura en Fechas
-      $editable = $esDireccion && !$deFecha; ?>
+      $editable = $edita && !$deFecha; ?>
     <tr>
       <td><b><?= e($o['nombre']) ?></b><br><span class="tag <?= $o['tipo'] === 'evento' ? 'tag-blue' : 'tag-grey' ?> small"><?= $tipos[$o['tipo']] ?></span>
         <?php if ($o['genero']): ?><span class="tag tag-gold small">solo <?= $o['genero'] === 'mujer' ? 'mujeres' : 'hombres' ?></span><?php endif; ?>
@@ -34,8 +34,8 @@
       <td>
         <?php if ($deFecha): ?>
           <?= $o['plantilla'] ? e($o['plantilla']) : '<span class="muted">—</span>' ?>
-          <br><a class="small" href="<?= e(url_con('fechas', ['editar' => (int)$o['fecha_especial_id']])) ?>#formulario">Configurar en Fechas</a>
-        <?php elseif ($esDireccion): ?>
+          <?php if ($edita): ?><br><a class="small" href="<?= e(url_con('fechas', ['editar' => (int)$o['fecha_especial_id']])) ?>#formulario">Configurar en Fechas</a><?php endif; ?>
+        <?php elseif ($edita): ?>
         <select name="plantilla_id" form="<?= $fid ?>" aria-label="Plantilla de <?= e($o['nombre']) ?>">
           <option value="">Sin plantilla</option>
           <?php foreach ($listas as $p): ?>
@@ -49,17 +49,17 @@
         <?php if ($editable): ?><input type="checkbox" class="chk-verif" name="activa" value="1" form="<?= $fid ?>" <?= $o['activa'] ? 'checked' : '' ?> aria-label="Activa">
         <?php else: ?><?= $o['activa'] ? '<span class="tag tag-green">Activa</span>' : '<span class="tag tag-grey">Pausada</span>' ?><?php endif; ?>
       </td>
-      <?php if ($esDireccion): ?><td><?php if ($editable): ?><button class="btn btn-primary btn-mini" type="submit" form="<?= $fid ?>">Guardar</button><?php endif; ?></td><?php endif; ?>
+      <?php if ($edita): ?><td><?php if ($editable): ?><button class="btn btn-primary btn-mini" type="submit" form="<?= $fid ?>">Guardar</button><?php endif; ?></td><?php endif; ?>
     </tr>
     <?php endforeach; ?>
   </table>
   </div>
   <?php if (!$listas): ?>
-    <p class="alert alert-error" style="margin-top:12px;font-weight:500">Aún no hay plantillas utilizables. Créalas en Meta (WhatsApp Manager) y tráelas en la pestaña <a href="<?= url('whatsapp/plantillas') ?>">Plantillas</a>.</p>
+    <p class="alert alert-error" style="margin-top:12px;font-weight:500">Aún no hay plantillas utilizables.<?php if ($edita): ?> Créalas en Meta (WhatsApp Manager) y tráelas en la pestaña <a href="<?= url('whatsapp/plantillas') ?>">Plantillas</a>.<?php endif; ?></p>
   <?php endif; ?>
 </section>
 
-<?php if ($esDireccion): ?>
+<?php if ($edita): ?>
 <section class="card" style="margin-top:16px;max-width:760px">
   <h3>Agregar otra fecha especial</h3>
   <form method="post" action="<?= url('whatsapp/nuevaocasion') ?>" class="form-grid">

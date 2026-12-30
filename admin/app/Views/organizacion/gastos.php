@@ -29,23 +29,24 @@ $pt = $tope ? $gastado * 100 / $tope : null;
 <div class="grid g2" style="margin-top:16px;align-items:start">
   <section class="card">
     <h3>Gastos registrados</h3>
-    <?php if (!$lista): ?><p class="muted vacio">Registra transporte, alimentación, sede, eventos y demás gastos. Los pagos a colaboradores y la publicidad impresa se suman solos.</p><?php else: ?>
+    <?php if (!$lista): ?><p class="muted vacio"><?= $edita ? 'Registra transporte, alimentación, sede, eventos y demás gastos.' : 'Aún no hay gastos de transporte, alimentación, sede, eventos ni otros.' ?> Los pagos a colaboradores y la publicidad impresa se suman solos.</p><?php else: ?>
     <div class="tbl-wrap"><table class="cola">
-      <tr><th>Fecha</th><th>Concepto</th><th>Categoría</th><th>Soporte</th><th style="text-align:right">Valor</th><th></th></tr>
+      <tr><th>Fecha</th><th>Concepto</th><th>Categoría</th><th>Soporte</th><th style="text-align:right">Valor</th><?php if ($edita): ?><th></th><?php endif; ?></tr>
       <?php foreach ($lista as $gs): ?>
       <tr><td><?= e(date('d/m/Y', strtotime($gs['fecha']))) ?></td>
         <td><b><?= e($gs['concepto']) ?></b><?= $gs['proveedor'] ? '<br><span class="muted small">' . e($gs['proveedor']) . '</span>' : '' ?></td>
         <td class="small"><?= e(O::GASTOS[$gs['categoria']] ?? $gs['categoria']) ?></td>
         <td class="small"><?= !empty($gs['soporte']) ? e($gs['soporte']) . (!empty($gs['nit']) ? '<br><span class="muted">NIT/CC ' . e($gs['nit']) . '</span>' : '') : '<span class="tag tag-gold">sin soporte</span>' ?></td>
         <td style="text-align:right"><b><?= pesos((float)$gs['valor']) ?></b></td>
-        <td style="white-space:nowrap"><a class="btn btn-ghost btn-mini" href="<?= url_con('organizacion/gastos', ['editar' => $gs['id']]) ?>#form">Editar</a>
-          <form method="post" action="<?= url('organizacion/borrar/gasto/' . (int)$gs['id']) ?>" style="display:inline" onsubmit="return confirm('¿Eliminar este gasto?')"><?= \Core\Csrf::campo() ?><button class="btn btn-ghost btn-mini" type="submit" aria-label="Eliminar gasto">✕</button></form></td></tr>
+        <?php if ($edita): ?><td style="white-space:nowrap"><a class="btn btn-ghost btn-mini" href="<?= url_con('organizacion/gastos', ['editar' => $gs['id']]) ?>#form">Editar</a>
+          <form method="post" action="<?= url('organizacion/borrar/gasto/' . (int)$gs['id']) ?>" style="display:inline" onsubmit="return confirm('¿Eliminar este gasto?')"><?= \Core\Csrf::campo() ?><button class="btn btn-ghost btn-mini" type="submit" aria-label="Eliminar gasto">✕</button></form></td><?php endif; ?></tr>
       <?php endforeach; ?>
     </table></div>
     <?php endif; ?>
   </section>
 
   <div>
+  <?php if ($edita): ?>
   <section class="card card-form" id="form">
     <h3><?= $x ? 'Editar gasto' : 'Registrar gasto' ?></h3>
     <form method="post" action="<?= url('organizacion/guardargasto/' . (int)($x['id'] ?? 0)) ?>" novalidate>
@@ -67,14 +68,19 @@ $pt = $tope ? $gastado * 100 / $tope : null;
       </div>
     </form>
   </section>
+  <?php endif; ?>
 
-  <section class="card" style="margin-top:16px">
+  <section class="card"<?= $edita ? ' style="margin-top:16px"' : '' ?>>
     <h3>Tope de gastos</h3>
+    <?php if (!$edita): ?>
+    <p class="hero-num" style="margin:6px 0 2px;text-align:left"><?= $tope ? pesos($tope) : 'Sin definir' ?></p>
+    <?php else: ?>
     <form method="post" action="<?= url('organizacion/tope') ?>" class="editar-meta" style="margin-top:0">
       <?= \Core\Csrf::campo() ?>
       <input name="tope" data-tipo="numero" maxlength="12" value="<?= $tope ?: '' ?>" placeholder="Ej: 350000000" aria-label="Tope de gastos">
       <button class="btn btn-primary btn-mini" type="submit">Guardar</button>
     </form>
+    <?php endif; ?>
     <p class="muted small nota">El Consejo Nacional Electoral fija el tope para cada municipio. Todos los ingresos y gastos se reportan en Cuentas Claras con sus soportes.</p>
   </section>
   </div>

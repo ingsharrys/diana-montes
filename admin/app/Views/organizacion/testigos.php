@@ -8,11 +8,11 @@ $mesasTot = array_sum(array_map(fn($p) => (int)$p['mesas'], $cobertura));
 $cubiertas = array_sum(array_map(fn($p) => (int)$p['cubiertas'], $cobertura));
 $estTag = ['propuesto' => 'tag-grey', 'confirmado' => 'tag-blue', 'capacitado' => 'tag-gold', 'acreditado' => 'tag-green'];
 ?>
-<div class="grid g2" style="margin-top:14px;align-items:start">
+<div class="grid<?= $edita || $sugeridos ? ' g2' : '' ?>" style="margin-top:14px;align-items:start">
   <section class="card">
     <h3>Cobertura por puesto
       <?php if ($mesasTot): ?><span class="tag tag-blue"><?= num($cubiertas) ?> de <?= num($mesasTot) ?> mesas · <?= porc($cubiertas * 100 / $mesasTot, 0) ?></span><?php endif; ?></h3>
-    <?php if (!$cobertura): ?><p class="muted vacio">No hay puestos de votación. Créalos en Catálogos.</p><?php else: ?>
+    <?php if (!$cobertura): ?><p class="muted vacio">No hay puestos de votación.<?= $edita ? ' Créalos en Catálogos.' : '' ?></p><?php else: ?>
     <div class="tbl-wrap"><table class="cola">
       <tr><th>Puesto</th><th style="text-align:right">Mesas</th><th style="min-width:130px">Con testigo</th><th style="text-align:right">Testigos</th><th style="text-align:right">Acreditados</th></tr>
       <?php foreach ($cobertura as $p): $pc = $p['mesas'] ? min(100, (int)$p['cubiertas'] * 100 / (int)$p['mesas']) : null; ?>
@@ -20,7 +20,7 @@ $estTag = ['propuesto' => 'tag-grey', 'confirmado' => 'tag-blue', 'capacitado' =
         <td><a href="<?= url_con('organizacion/testigos', ['puesto' => $p['id']]) ?>"><b><?= e($p['nombre']) ?></b></a><br><span class="muted small"><?= e($p['zona'] ?? '') ?></span></td>
         <td style="text-align:right"><?= $p['mesas'] ? num((int)$p['mesas']) : '<span class="muted">—</span>' ?></td>
         <td><?php if ($pc !== null): ?><div class="progreso mini"><i style="width:<?= round($pc, 1) ?>%"></i></div><span class="muted small"><?= num((int)$p['cubiertas']) ?> · faltan <b><?= num(max(0, (int)$p['mesas'] - (int)$p['cubiertas'])) ?></b></span>
-          <?php else: ?><span class="muted small">carga las mesas en Territorio</span><?php endif; ?></td>
+          <?php else: ?><span class="muted small"><?= $edita ? 'carga las mesas en Territorio' : 'falta el número de mesas' ?></span><?php endif; ?></td>
         <td style="text-align:right"><?= num((int)$p['testigos']) ?></td>
         <td style="text-align:right"><?= num((int)$p['acreditados']) ?></td>
       </tr>
@@ -29,7 +29,9 @@ $estTag = ['propuesto' => 'tag-grey', 'confirmado' => 'tag-blue', 'capacitado' =
     <?php endif; ?>
   </section>
 
+  <?php if ($edita || $sugeridos): ?>
   <div>
+  <?php if ($edita): ?>
   <section class="card card-form" id="form">
     <h3><?= $editar ? 'Editar testigo' : 'Asignar testigo' ?></h3>
     <form method="post" action="<?= url('organizacion/guardartestigo/' . (int)($editar['id'] ?? 0)) ?>" novalidate>
@@ -58,19 +60,21 @@ $estTag = ['propuesto' => 'tag-grey', 'confirmado' => 'tag-blue', 'capacitado' =
     <?php endif; ?>
     <p class="muted small nota">Pasos: <b>propuesto</b> → <b>confirmado</b> (aceptó) → <b>capacitado</b> → <b>acreditado</b> (credencial de la Registraduría, la tramita la campaña).</p>
   </section>
+  <?php endif; ?>
 
   <?php if ($sugeridos): ?>
-  <section class="card" style="margin-top:16px">
+  <section class="card"<?= $edita ? ' style="margin-top:16px"' : '' ?>>
     <h3>Simpatizantes que quieren ser testigos <span class="tag tag-gold"><?= num($nSugeridos) ?></span></h3>
     <p class="muted small" style="margin-bottom:8px">Marcados con el compromiso "Testigo electoral" y aún sin mesa.</p>
     <?php foreach ($sugeridos as $s): ?>
       <div class="pron-fila"><span><b style="color:var(--ink)"><?= e($s['nombre']) ?></b><br><?= e($s['puesto'] ?? 'sin puesto') ?></span>
-        <a class="btn btn-ghost btn-mini" href="<?= url_con('organizacion/testigos', ['sugerido' => $s['id']]) ?>#form">Asignar mesa</a></div>
+        <?php if ($edita): ?><a class="btn btn-ghost btn-mini" href="<?= url_con('organizacion/testigos', ['sugerido' => $s['id']]) ?>#form">Asignar mesa</a><?php endif; ?></div>
     <?php endforeach; ?>
-    <?php if ($nSugeridos > count($sugeridos)): ?><p class="muted small nota">Se muestran <?= count($sugeridos) ?> de <?= num($nSugeridos) ?>. A medida que los asignas aparecen los siguientes.</p><?php endif; ?>
+    <?php if ($nSugeridos > count($sugeridos)): ?><p class="muted small nota">Se muestran <?= count($sugeridos) ?> de <?= num($nSugeridos) ?>.<?= $edita ? ' A medida que los asignas aparecen los siguientes.' : '' ?></p><?php endif; ?>
   </section>
   <?php endif; ?>
   </div>
+  <?php endif; ?>
 </div>
 
 <section class="card" style="margin-top:16px">
@@ -78,13 +82,13 @@ $estTag = ['propuesto' => 'tag-grey', 'confirmado' => 'tag-blue', 'capacitado' =
     <?php if ($puesto): ?><a class="btn btn-ghost btn-mini" href="<?= url('organizacion/testigos') ?>">Ver todos</a><?php endif; ?></h3>
   <?php if (!$lista): ?><p class="muted vacio">Aún no hay testigos asignados<?= $puesto ? ' en este puesto' : '' ?>.</p><?php else: ?>
   <div class="tbl-wrap"><table class="cola">
-    <tr><th>Puesto · mesa</th><th>Testigo</th><th>Celular</th><th>Estado</th><th></th></tr>
+    <tr><th>Puesto · mesa</th><th>Testigo</th><th>Celular</th><th>Estado</th><?php if ($edita): ?><th></th><?php endif; ?></tr>
     <?php foreach ($lista as $t): ?>
     <tr><td><b><?= e($t['puesto']) ?></b><br><span class="muted small"><?= $t['mesa'] ? 'Mesa ' . (int)$t['mesa'] : 'Testigo del puesto' ?></span></td>
       <td><?= e($t['nombre']) ?><br><span class="muted small">CC <?= e($t['documento'] ?? '') ?></span></td>
       <td><?= $t['telefono'] ? '<a class="tel" href="https://wa.me/57' . e($t['telefono']) . '" target="_blank" rel="noopener">' . e($t['telefono']) . '</a>' : '—' ?></td>
       <td><span class="tag <?= $estTag[$t['estado']] ?>"><?= e(O::TESTIGO_ESTADOS[$t['estado']]) ?></span></td>
-      <td><a class="btn btn-ghost btn-mini" href="<?= url_con('organizacion/testigos', ['editar' => $t['id'], 'puesto' => $puesto]) ?>#form">Editar</a></td></tr>
+      <?php if ($edita): ?><td><a class="btn btn-ghost btn-mini" href="<?= url_con('organizacion/testigos', ['editar' => $t['id'], 'puesto' => $puesto]) ?>#form">Editar</a></td><?php endif; ?></tr>
     <?php endforeach; ?>
   </table></div>
   <?php endif; ?>

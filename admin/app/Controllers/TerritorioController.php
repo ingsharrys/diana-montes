@@ -31,7 +31,7 @@ class TerritorioController extends Controller
             'totales'      => $ter->totales(),
             'metaVotos'    => $metaVotos,
             'conPotencial' => $ter->conPotencial(),
-            'puedeEditar'  => Auth::tieneRol('direccion') && $config->disponible() && $ter->conPotencial(),
+            'puedeEditar'  => Auth::puedeEditar('direccion') && $config->disponible() && $ter->conPotencial(),
             'sinPotencial' => count(array_filter($puestos, fn($p) => !$p['potencial'])),
             'potencialTotal' => array_sum(array_map(fn($p) => (int)$p['potencial'], $puestos)),
         ]);

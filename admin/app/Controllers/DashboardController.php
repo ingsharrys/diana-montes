@@ -43,7 +43,7 @@ class DashboardController extends Controller
             'total'         => $total,
             'meta'          => $meta,
             'avance'        => $avance,
-            'puedeEditarMeta' => !$soloLider && Auth::tieneRol('direccion') && $config->disponible(),
+            'puedeEditarMeta' => !$soloLider && Auth::puedeEditar('direccion') && $config->disponible(),
             'porNivel'      => $ins->porNivelRed(),
             'compromiso'    => $ins->porCompromiso(),
             'calidad'       => $ins->calidad(),
@@ -59,7 +59,7 @@ class DashboardController extends Controller
             'rankingEquipo' => Auth::tieneRol('direccion', 'coordinador') ? $usuarios->rankingEquipo(6) : [],
             'porZona'       => $simp->contarPorZona(),
             'auditoria'     => Auth::tieneRol('direccion') ? (new Auditoria())->recientes(8) : [],
-            'pendientes'    => Auth::tieneRol('direccion') ? esquema_pendientes(Database::conexion()) : [],
+            'pendientes'    => Auth::puedeEditar('direccion') ? esquema_pendientes(Database::conexion()) : [],
         ]);
     }
 

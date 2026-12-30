@@ -34,13 +34,14 @@
 .cat-bloqueado{width:26px;height:26px;display:flex;align-items:center;justify-content:center;font-size:11px;color:#C3C9D6;flex:none;cursor:help}
 </style>
 
-<p class="muted" style="margin-bottom:14px">Lo que agregues aquí aparece <b>al instante</b> en el formulario público de dianamontes.com (misma base de datos). El 🔒 indica que el elemento no puede eliminarse porque hay personas registradas con él.</p>
+<p class="muted" style="margin-bottom:14px"><?php if ($edita): ?>Lo que agregues aquí aparece <b>al instante</b> en el formulario público de dianamontes.com (misma base de datos). El 🔒 indica que el elemento no puede eliminarse porque hay personas registradas con él.<?php else: ?>Estas listas son las del formulario público de dianamontes.com. El número es cuántas personas están registradas con cada una.<?php endif; ?></p>
 
 <div class="cat-grid">
 
   <!-- ================= ZONAS ================= -->
   <div class="card">
     <h3>🏘 Barrios y veredas <span class="tag tag-grey"><?= count($zonas) ?></span></h3>
+    <?php if ($edita): ?>
     <form method="post" action="<?= url('catalogos/zona') ?>" class="cat-form">
       <?= \Core\Csrf::campo() ?>
       <div class="cf-fila">
@@ -53,6 +54,7 @@
       </div>
       <button type="submit">＋ Agregar zona</button>
     </form>
+    <?php endif; ?>
     <input type="search" class="cat-buscar" placeholder="Buscar barrio o vereda…" aria-label="Buscar barrio o vereda"
            oninput="const q=this.value.normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase();this.nextElementSibling.querySelectorAll('.cat-item').forEach(i=>i.hidden=q&&!i.dataset.n.includes(q));this.nextElementSibling.querySelectorAll('.cat-grupo').forEach(g=>{let n=g.nextElementSibling,v=false;while(n&&!n.classList.contains('cat-grupo')){v=v||!n.hidden;n=n.nextElementSibling}g.hidden=!v})">
     <div class="cat-lista">
@@ -65,7 +67,7 @@
           <span class="tag <?= $z['tipo']==='rural'?'tag-gold':'tag-blue' ?>"><?= e($z['clase'] ? mb_strtolower($z['clase']) : $z['tipo']) ?></span>
         </span>
         <span class="cat-uso <?= $uso ? 'con-gente' : '' ?>" title="Personas registradas con esta zona"><?= $uso ?> 👤</span>
-        <?php if (!$uso): ?>
+        <?php if (!$edita): /* solo se mira */ elseif (!$uso): ?>
         <form method="post" action="<?= url('catalogos/eliminar/zonas/' . (int)$z['id']) ?>" onsubmit="return confirm('¿Eliminar <?= e($z['nombre']) ?>?')">
           <?= \Core\Csrf::campo() ?><button class="cat-del" title="Eliminar" aria-label="Eliminar <?= e($z['nombre']) ?>">✕</button>
         </form>
@@ -78,6 +80,7 @@
   <!-- ================= PUESTOS ================= -->
   <div class="card">
     <h3>🗳 Puestos de votación <span class="tag tag-grey"><?= count($puestos) ?></span></h3>
+    <?php if ($edita): ?>
     <form method="post" action="<?= url('catalogos/puesto') ?>" class="cat-form">
       <?= \Core\Csrf::campo() ?>
       <input name="nombre" data-tipo="texto" minlength="3" maxlength="150" placeholder="Nombre del puesto" required>
@@ -90,6 +93,7 @@
       </div>
       <button type="submit">＋ Agregar puesto</button>
     </form>
+    <?php endif; ?>
     <div class="cat-lista">
       <?php foreach ($puestos as $p): $uso = (int)$p['uso']; ?>
       <div class="cat-item">
@@ -97,7 +101,7 @@
           <?php if ($p['zona']): ?><span class="muted small">· <?= e($p['zona']) ?></span><?php endif; ?>
         </span>
         <span class="cat-uso <?= $uso ? 'con-gente' : '' ?>" title="Personas registradas con este puesto"><?= $uso ?> 👤</span>
-        <?php if (!$uso): ?>
+        <?php if (!$edita): /* solo se mira */ elseif (!$uso): ?>
         <form method="post" action="<?= url('catalogos/eliminar/puestos_votacion/' . (int)$p['id']) ?>" onsubmit="return confirm('¿Eliminar <?= e($p['nombre']) ?>?')">
           <?= \Core\Csrf::campo() ?><button class="cat-del" title="Eliminar" aria-label="Eliminar <?= e($p['nombre']) ?>">✕</button>
         </form>
@@ -110,6 +114,7 @@
   <!-- ================= PROFESIONES ================= -->
   <div class="card">
     <h3>💼 Profesiones / ocupaciones <span class="tag tag-grey"><?= count($profesiones) ?></span></h3>
+    <?php if ($edita): ?>
     <form method="post" action="<?= url('catalogos/profesion') ?>" class="cat-form">
       <?= \Core\Csrf::campo() ?>
       <input name="nombre" data-tipo="nombre-simple" minlength="3" maxlength="100" placeholder="Ej: Enfermera, Mototaxista…" required>
@@ -117,6 +122,7 @@
       <input type="date" name="dia_celebracion">
       <button type="submit">＋ Agregar profesión</button>
     </form>
+    <?php endif; ?>
     <div class="cat-lista">
       <?php foreach ($profesiones as $p): $uso = (int)$p['uso']; ?>
       <div class="cat-item">
@@ -124,7 +130,7 @@
           <?php if ($p['dia_celebracion']): ?><span class="tag tag-gold">🎉 <?= date('d M', strtotime($p['dia_celebracion'])) ?></span><?php endif; ?>
         </span>
         <span class="cat-uso <?= $uso ? 'con-gente' : '' ?>" title="Personas registradas con esta profesión"><?= $uso ?> 👤</span>
-        <?php if (!$uso): ?>
+        <?php if (!$edita): /* solo se mira */ elseif (!$uso): ?>
         <form method="post" action="<?= url('catalogos/eliminar/profesiones/' . (int)$p['id']) ?>" onsubmit="return confirm('¿Eliminar <?= e($p['nombre']) ?>?')">
           <?= \Core\Csrf::campo() ?><button class="cat-del" title="Eliminar" aria-label="Eliminar <?= e($p['nombre']) ?>">✕</button>
         </form>

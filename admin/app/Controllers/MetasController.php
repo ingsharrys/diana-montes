@@ -45,7 +45,7 @@ class MetasController extends Controller
             'eleccion' => $eleccion,
             'diasEleccion' => max(0, (int)(new \DateTimeImmutable(date('Y-m-d')))->diff(new \DateTimeImmutable($eleccion))->format('%r%a')),
             'equipo' => $equipo,
-            'puedeEditar' => Auth::tieneRol('direccion') && $config->disponible(),
+            'puedeEditar' => Auth::puedeEditar('direccion') && $config->disponible(),
         ]);
     }
 

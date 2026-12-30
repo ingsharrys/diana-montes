@@ -71,7 +71,9 @@ input,select{font-family:inherit;font-size:16px}
 .user-pill{display:flex;align-items:center;gap:9px;background:rgba(255,255,255,.16);border:1px solid rgba(255,255,255,.28);border-radius:99px;padding:5px 13px 5px 5px}
 .avatar{width:32px;height:32px;border-radius:50%;background:#fff;color:var(--violeta-osc);font-weight:800;display:flex;align-items:center;justify-content:center;font-size:12px}
 .who{font-weight:700;font-size:12.5px;color:#fff}
-.role-badge{background:#fff;color:var(--rosa-osc);font-size:10px;font-weight:800;padding:3px 9px;border-radius:99px;letter-spacing:.5px}
+.role-badge{background:#fff;color:var(--rosa-osc);font-size:10px;font-weight:800;padding:3px 9px;border-radius:99px;letter-spacing:.5px;white-space:nowrap}
+/* Cuenta de «solo ver»: ningún formulario que guarde, tampoco los de pantallas nuevas (el servidor igual no los acepta) */
+.solo-ver form[method="post"]{display:none!important}
 
 /* globo de ayuda de las gráficas */
 .tip{position:fixed;z-index:50;background:var(--navy3);color:#fff;font-size:12px;font-weight:600;padding:6px 10px;border-radius:8px;pointer-events:none;max-width:260px;box-shadow:0 6px 18px rgba(26,15,56,.25)}
@@ -132,7 +134,7 @@ tr:hover td{background:#FBF9FF}
 
 /* ---------- móvil ---------- */
 @media(max-width:860px){
-  .app-shell{grid-template-columns:1fr}
+  .app-shell{grid-template-columns:1fr;grid-template-rows:auto 1fr}   /* en pantallas cortas el menú no se estira */
   .rail{position:sticky;top:0;height:auto;flex-direction:row;align-items:center;padding:8px;gap:4px;overflow-x:auto;border-right:none;border-bottom:1px solid var(--line)}
   .rail-logo{border:none;padding:0 6px 0 2px;margin:0}
   .rail nav{flex-direction:row;gap:2px;flex:none;overflow:visible;margin:0;padding:0}

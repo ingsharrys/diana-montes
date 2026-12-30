@@ -13,7 +13,7 @@ $ocultos = function () use ($q, $estado, $listado): string {   // para volver al
          . '<input type="hidden" name="pagina" value="' . (int)$listado['pagina'] . '">';
 };
 // Al volver de un error se conservan los datos escritos
-$form = $editar ?: ($nuevo ? [] : null);
+$form = $edita ? ($editar ?: ($nuevo ? [] : null)) : null;
 if ($form !== null && $borrador && (int)($borrador['id'] ?? 0) === (int)($form['id'] ?? 0)) {
     $form = array_merge($form, array_intersect_key($borrador, array_flip(['nombre', 'mensaje', 'zona_id', 'estado'])));
 }
@@ -26,7 +26,7 @@ $total = array_sum(array_map('intval', $conteo));
     <a class="btn <?= $estado === $k ? 'btn-primary' : 'btn-ghost' ?> btn-mini" href="<?= e(url_con('historias', ['q' => $q, 'estado' => $k])) ?>">
       <?= $txt ?>s (<?= num((int)($conteo[$k] ?? 0)) ?>)</a>
   <?php endforeach; ?>
-  <a class="btn btn-primary btn-mini" style="margin-left:auto" href="<?= e(url_con('historias', ['nuevo' => 1])) ?>">+ Registrar historia</a>
+  <?php if ($edita): ?><a class="btn btn-primary btn-mini" style="margin-left:auto" href="<?= e(url_con('historias', ['nuevo' => 1])) ?>">+ Registrar historia</a><?php endif; ?>
 </div>
 
 <form class="toolbar" method="get" action="<?= url('historias') ?>">
@@ -87,7 +87,7 @@ $total = array_sum(array_map('intval', $conteo));
   <p class="muted small" style="margin-bottom:10px">Solo se pueden <b>aprobar</b> (publicar) las historias con autorización de publicación. Si la persona la retira, la historia vuelve a pendiente.</p>
   <div class="tbl-wrap">
   <table class="cola">
-    <tr><th>Historia</th><th>Barrio o vereda</th><th>Autorizaciones</th><th>Estado</th><th style="min-width:220px"></th></tr>
+    <tr><th>Historia</th><th>Barrio o vereda</th><th>Autorizaciones</th><th>Estado</th><?php if ($edita): ?><th style="min-width:220px"></th><?php endif; ?></tr>
     <?php if (!$listado['registros']): ?>
       <tr><td colspan="5" class="muted" style="text-align:center;padding:26px">No hay historias<?= $estado ? ' ' . e(mb_strtolower(Historia::ESTADOS[$estado])) . 's' : '' ?><?= $q !== '' ? ' que coincidan con la búsqueda' : '' ?>.</td></tr>
     <?php endif; ?>
@@ -103,6 +103,7 @@ $total = array_sum(array_map('intval', $conteo));
       <td class="small"><?= e($h['zona_nombre'] ?? '—') ?></td>
       <td class="small">Datos <?= $h['consentimiento_datos'] ? '✅' : '❌' ?><br>Publicar <?= $h['autoriza_publicacion'] ? '✅' : '❌' ?></td>
       <td><span class="tag <?= $colorEstado[$h['estado']] ?? 'tag-grey' ?> small"><?= e(Historia::ESTADOS[$h['estado']] ?? $h['estado']) ?></span></td>
+      <?php if ($edita): ?>
       <td>
         <div style="display:flex;gap:6px;flex-wrap:wrap">
         <?php foreach (['aprobada' => 'Aprobar', 'rechazada' => 'Rechazar', 'pendiente' => 'A pendiente'] as $k => $txt):
@@ -117,6 +118,7 @@ $total = array_sum(array_map('intval', $conteo));
             <button class="btn btn-ghost btn-mini txt-peligro" type="submit">Eliminar</button></form>
         </div>
       </td>
+      <?php endif; ?>
     </tr>
     <?php endforeach; ?>
   </table>

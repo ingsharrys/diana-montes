@@ -2,22 +2,26 @@
 <?php if (!$disponible) return; ?>
 <?php if (!$listo): ?>
   <div class="activar-red" style="margin-top:14px"><span class="ar-ico">🗂️</span><span class="ar-txt"><b>Mis bases aún no está activo</b>
-    <?= $esDireccion ? 'Pulsa «Actualizar plataforma» en la Vista rápida y vuelve aquí. Tus contactos no se tocan.' : 'La dirección debe pulsar «Actualizar plataforma» en la Vista rápida.' ?></span>
-    <?php if ($esDireccion): ?><a class="btn btn-primary btn-mini" href="<?= url('dashboard') ?>">Ir a la Vista rápida</a><?php endif; ?></div>
+    <?= $edita ? 'Pulsa «Actualizar plataforma» en la Vista rápida y vuelve aquí. Tus contactos no se tocan.' : 'La dirección debe pulsar «Actualizar plataforma» en la Vista rápida.' ?></span>
+    <?php if ($edita): ?><a class="btn btn-primary btn-mini" href="<?= url('dashboard') ?>">Ir a la Vista rápida</a><?php endif; ?></div>
 <?php return; endif; ?>
 <?php
 require __DIR__ . '/_bases_piezas.php';
 $suma = fn(string $k) => array_sum(array_column($bases, $k));
 $total = $suma('total');
-$puedeUnir = $esDireccion && count($bases) > 1;
+$puedeUnir = $edita && count($bases) > 1;
 $marcadas = (array)($previo['bases'] ?? []);
 ?>
 
 <?php if (!$bases): ?>
 <section class="card" style="margin-top:14px;text-align:center;padding:34px 20px">
   <h3>Aún no has subido bases</h3>
+  <?php if ($edita): ?>
   <p class="muted small" style="margin:6px 0 14px">Sube un Excel o CSV con nombre y celular. Aquí podrás ver sus contactos, unir varias bases y depurar los números con error.</p>
   <a class="btn btn-primary" href="<?= url('whatsapp/contactos') ?>#subir">Subir una base</a>
+  <?php else: ?>
+  <p class="muted small" style="margin:6px 0 0">Cuando la dirección suba una, aquí verás sus contactos y cuáles números funcionan.</p>
+  <?php endif; ?>
 </section>
 <?php return; endif; ?>
 
@@ -29,18 +33,17 @@ $marcadas = (array)($previo['bases'] ?? []);
   <section class="card kpi"><span class="lbl">? Por comprobar</span><div class="kpi-num"><?= num($suma('comprobar')) ?></div>
     <span class="muted small">bien escritos, sin mensaje entregado todavía</span></section>
   <section class="card kpi <?= $suma('con_error') ? 'gold' : '' ?>"><span class="lbl">✕ Números con error</span><div class="kpi-num"><?= num($suma('con_error')) ?></div>
-    <span class="muted small"><?= $suma('con_error') ? 'entra a la base para depurarlos' : 'nada por depurar' ?><?= $suma('depurados') ? ' · ' . num($suma('depurados')) . ' ya depurados' : '' ?></span></section>
+    <span class="muted small"><?= !$suma('con_error') ? 'nada por depurar' : ($edita ? 'entra a la base para depurarlos' : 'no reciben WhatsApp o parecen inventados') ?><?= $suma('depurados') ? ' · ' . num($suma('depurados')) . ' ya depurados' : '' ?></span></section>
 </div>
 
 <section class="card" style="margin-top:14px">
   <div class="bases-cab">
     <div><h3>Tus bases</h3>
       <p class="muted small">Cada celular está una sola vez: si venía en dos archivos, quedó en la base que subiste primero.</p></div>
-    <?php if ($esDireccion): ?><a class="btn btn-ghost btn-mini" href="<?= url('whatsapp/contactos') ?>#subir">+ Subir otra base</a><?php endif; ?>
+    <?php if ($edita): ?><a class="btn btn-ghost btn-mini" href="<?= url('whatsapp/contactos') ?>#subir">+ Subir otra base</a><?php endif; ?>
   </div>
 
-  <form method="post" action="<?= url('whatsapp/unirbases') ?>" id="formUnir">
-    <?= \Core\Csrf::campo() ?>
+  <?php if ($puedeUnir): ?><form method="post" action="<?= url('whatsapp/unirbases') ?>" id="formUnir"><?= \Core\Csrf::campo() ?><?php endif; ?>
     <ul class="bases-lista">
       <?php foreach ($bases as $i => $b):
         $ver = url_con('whatsapp/base', ['b' => $b['lista']]);
@@ -75,10 +78,11 @@ $marcadas = (array)($previo['bases'] ?? []);
       <label class="field"><span>Nombre de la base unida</span><input name="nombre" maxlength="80" required value="<?= e($previo['nombre'] ?? '') ?>" placeholder="ej. Garzón completa" autocomplete="off"></label>
       <button class="btn btn-primary" type="submit" id="unirBtn">Unir</button>
     </div>
-    <?php endif; ?>
   </form>
+    <?php endif; ?>
 </section>
 
+<?php if ($edita): ?>
 <section class="card" style="margin-top:14px">
   <h3>Cómo dejar una sola base limpia</h3>
   <ol class="bases-pasos">
@@ -87,6 +91,7 @@ $marcadas = (array)($previo['bases'] ?? []);
     <li><b>Depura</b>Entra a la base y pulsa «Depurar». Los números con error salen de la base, no reciben más mensajes y quedan guardados aparte.</li>
   </ol>
 </section>
+<?php endif; ?>
 
 <?php if ($puedeUnir): ?>
 <script>

@@ -5,7 +5,7 @@ $estados = [
     'en_camino' => ['Vamos bien', 'tag-green', 'Con el ritmo del último mes se llega a la meta antes de la fecha límite.'],
     'en_riesgo' => ['En riesgo', 'tag-gold', 'Con el ritmo actual se llega cerca, pero no alcanza: hay que subir el paso.'],
     'atrasada'  => ['Atrasados', 'tag-red', 'Con el ritmo actual no se llega a la meta: hay que multiplicar el trabajo.'],
-    'sin_meta'  => ['Sin meta', 'tag-grey', 'Define la meta de simpatizantes para calcular el plan.'],
+    'sin_meta'  => ['Sin meta', 'tag-grey', 'Falta definir la meta de simpatizantes para calcular el plan.'],
 ];
 [$estTxt, $estTag, $estDesc] = $estados[$c['estado']];
 $dec = fn(float $v) => number_format($v, $v < 10 ? 1 : 0, ',', '.');

@@ -19,7 +19,7 @@ $gastado = $g['colaboradores'] + $g['publicidad'] + $g['otros'];
     <div class="kpi-num"><?= num($t['cubiertas']) ?><?php if ($t['mesas']): ?> <small>/ <?= num($t['mesas']) ?></small><?php endif; ?></div>
     <?php if ($cobertura !== null): ?><div class="progreso mini"><i style="width:<?= round($cobertura, 1) ?>%"></i></div>
     <span class="muted small"><?= porc($cobertura, 0) ?> cubiertas · faltan <b><?= num(max(0, $t['mesas'] - $t['cubiertas'])) ?></b></span>
-    <?php else: ?><span class="muted small">Carga las mesas de cada puesto en Territorio.</span><?php endif; ?>
+    <?php else: ?><span class="muted small"><?= $edita ? 'Carga las mesas de cada puesto en Territorio.' : 'Falta el número de mesas de cada puesto.' ?></span><?php endif; ?>
   </a>
   <a class="card kpi violet org-kpi" href="<?= url('organizacion/publicidad') ?>">
     <span class="lbl">Publicidad en bodega</span>
@@ -32,7 +32,7 @@ $gastado = $g['colaboradores'] + $g['publicidad'] + $g['otros'];
     <div class="kpi-num"><?= pesos($gastado) ?></div>
     <?php if ($tope): $pt = $gastado * 100 / $tope; ?><div class="progreso mini <?= $pt > 90 ? 'alerta' : '' ?>"><i style="width:<?= min(100, round($pt, 1)) ?>%"></i></div>
     <span class="muted small"><?= porc($pt, 0) ?> del tope de <?= pesos($tope) ?></span>
-    <?php else: ?><span class="muted small">Define el tope de gastos en la pestaña Gastos.</span><?php endif; ?>
+    <?php else: ?><span class="muted small">Falta definir el tope de gastos (pestaña Gastos).</span><?php endif; ?>
   </a>
   <?php else: ?>
   <section class="card kpi green">
@@ -53,7 +53,7 @@ $gastado = $g['colaboradores'] + $g['publicidad'] + $g['otros'];
         ['Capacitados', $t['capacitados'], '#E0186C', num($t['capacitados']) . ' capacitados'],
         ['Acreditados', $t['acreditados'], '#1baf7a', num($t['acreditados']) . ' acreditados'],
     ]) ?>
-    <?php if ($t['sin_mesas']): ?><p class="muted small nota">⚠ <?= num($t['sin_mesas']) ?> puesto<?= $t['sin_mesas'] === 1 ? '' : 's' ?> sin número de mesas: cárgalo en <a href="<?= url('territorio') ?>">Territorio</a> para medir la cobertura.</p><?php endif; ?>
+    <?php if ($t['sin_mesas']): ?><p class="muted small nota">⚠ <?= num($t['sin_mesas']) ?> puesto<?= $t['sin_mesas'] === 1 ? '' : 's' ?> sin número de mesas: <?= $edita ? 'cárgalo en <a href="' . url('territorio') . '">Territorio</a>' : 'falta ese dato' ?> para medir la cobertura.</p><?php endif; ?>
   </section>
   <?php if ($verDinero): ?>
   <section class="card">

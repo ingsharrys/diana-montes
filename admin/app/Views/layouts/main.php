@@ -3,6 +3,7 @@ use Core\Auth;
 $u    = Auth::usuario();
 $ruta = ruta_actual();
 $seccion = explode('/', $ruta)[0];
+$soloVer = Auth::soloVer();   // mira todo lo de su rol, sin cambiar nada
 
 // Menú lateral: [ruta, ícono, etiqueta, roles (null = todos)]
 $menu = [
@@ -24,6 +25,7 @@ $menu = [
     ['videos',              'videos',    'Videos',        ['direccion']],
     ['fechas',              'fechas',    'Fechas',        ['direccion']],
 ];
+if ($soloVer) $menu = array_filter($menu, fn($m) => $m[0] !== 'simpatizantes/crear');
 // Pestañas del centro de mando (las tres vistas de inteligencia de la red)
 $pestanas = ['dashboard' => 'Vista rápida', 'territorio' => 'Territorio', 'red' => 'Red de contactos', 'mapa' => 'Mapa'];
 if (Auth::tieneRol('direccion', 'coordinador')) $pestanas = array_slice($pestanas, 0, 1, true) + ['metas' => 'Metas y pronóstico'] + array_slice($pestanas, 1, null, true);
@@ -43,7 +45,7 @@ $enMando  = isset($pestanas[$seccion]);
 <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@600;700;800&family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="<?= asset('assets/css/app.css') ?>">
 </head>
-<body>
+<body<?= $soloVer ? ' class="solo-ver"' : '' ?>>
 <div class="app-shell">
   <aside class="rail" aria-label="Menú principal">
     <a class="rail-logo" href="<?= url('dashboard') ?>" title="Campaña Diana Montes"><span class="brand-mark">DM</span></a>
@@ -73,6 +75,7 @@ $enMando  = isset($pestanas[$seccion]);
           <span class="avatar"><?= e(mb_strtoupper(mb_substr($u['nombre'] ?? '?', 0, 2))) ?></span>
           <span class="who"><?= e($u['nombre'] ?? '') ?></span>
           <span class="role-badge"><?= e(mb_strtoupper($u['rol'] ?? '')) ?></span>
+          <?php if ($soloVer): ?><span class="role-badge" data-tip="Puedes mirar todo, pero no cambiar nada." tabindex="0">👁 SOLO VER</span><?php endif; ?>
         </div>
       </div>
       <?php if ($enMando): ?>

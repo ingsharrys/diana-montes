@@ -6,6 +6,7 @@ foreach ($plantillas ?? [] as $p) $porNombre[$p['nombre']] = $p;
 $estados = ['APPROVED' => ['Aprobada', 'tag-green'], 'PENDING' => ['En revisión', 'tag-grey'], 'REJECTED' => ['Rechazada', 'tag-red'],
             'PAUSED' => ['Pausada', 'tag-gold'], 'DISABLED' => ['Desactivada', 'tag-red'], 'IN_APPEAL' => ['En apelación', 'tag-grey']];
 $puedeCrear = wa_cfg('WA_WABA_ID') && wa_cfg('WA_TOKEN');
+$consejo = fn(string $t): string => $edita ? '<br><span class="small muted">' . $t . '</span>' : '';   // qué hacer: solo a quien lo puede hacer
 $catTag = function (?string $cat, ?string $pedida = null): string {
     if (!$cat) return '';
     $html = '<span class="tag ' . ($cat === 'UTILITY' ? 'tag-blue' : 'tag-gold') . ' small">' . e(WA_CATEGORIAS[$cat] ?? $cat) . '</span>';
@@ -18,8 +19,8 @@ $catTag = function (?string $cat, ?string $pedida = null): string {
 <div class="grid g2" style="margin-top:14px">
   <section class="card">
     <h3>Plantillas de la cuenta</h3>
-    <p class="muted small" style="line-height:1.6">Créalas aquí abajo con un clic: se envían a Meta, quedan <b>en revisión</b> (suele tardar minutos u horas) y luego pulsas <b>Traer plantillas de Meta</b> para ver si quedaron aprobadas y en qué categoría.</p>
-    <?php if ($esDireccion): ?>
+    <p class="muted small" style="line-height:1.6"><?php if ($edita): ?>Créalas aquí abajo con un clic: se envían a Meta, quedan <b>en revisión</b> (suele tardar minutos u horas) y luego pulsas <b>Traer plantillas de Meta</b> para ver si quedaron aprobadas y en qué categoría.<?php else: ?>Son los mensajes que Meta deja enviarle primero a una persona. Cada una pasa por la <b>revisión</b> de Meta (suele tardar minutos u horas): abajo ves cuáles están aprobadas y en qué categoría.<?php endif; ?></p>
+    <?php if ($edita): ?>
     <form method="post" action="<?= url('whatsapp/sincronizar') ?>" style="margin-top:12px">
       <?= \Core\Csrf::campo() ?>
       <button class="btn btn-primary" type="submit" <?= $puedeCrear ? '' : 'disabled title="Falta WA_WABA_ID o WA_TOKEN"' ?>>⟳ Traer plantillas de Meta</button>
@@ -44,19 +45,17 @@ $faltan = array_filter(array_keys($necesarias), fn($n) => !isset($porNombre[$n])
 $aprobadas = array_filter(array_keys($necesarias), fn($n) => ($porNombre[$n]['estado_meta'] ?? '') === 'APPROVED');
 $marcaVieja = wa_con_marca_anterior($plantillas ?? []);
 ?>
-<?php if ($marcaVieja): ?>
+<?php if ($marcaVieja && $edita): ?>
 <section class="card" style="margin-top:16px;border-left:4px solid var(--warn)">
   <h3>Actualiza la marca en <?= count($marcaVieja) ?> plantilla<?= count($marcaVieja) === 1 ? '' : 's' ?></h3>
   <p class="small" style="line-height:1.6">Estas plantillas todavía dicen <b><?= e(WA_MARCA_ANTERIOR) ?></b>:
     <?= e(implode(', ', array_map(fn($p) => $p['nombre'], $marcaVieja))) ?>.
     Con el botón se cambian a <b><?= e(WA_MARCA) ?></b> en Meta. Lo demás del texto queda igual. Meta las vuelve a revisar, normalmente en minutos, y mientras tanto esos mensajes no salen.</p>
-  <?php if ($esDireccion): ?>
   <form method="post" action="<?= url('whatsapp/actualizarmarca') ?>" style="margin-top:10px"
         onsubmit="return confirm('Se editarán en Meta <?= count($marcaVieja) ?> plantillas y quedarán en revisión. ¿Continuar?')">
     <?= \Core\Csrf::campo() ?>
     <button class="btn btn-primary" type="submit" <?= $puedeCrear ? '' : 'disabled title="Falta WA_WABA_ID o WA_TOKEN"' ?>>✏️ Cambiar a "<?= e(WA_MARCA) ?>" en Meta</button>
   </form>
-  <?php endif; ?>
 </section>
 <?php endif; ?>
 <?php
@@ -72,16 +71,16 @@ $verCambio = array_filter($reemplazos, fn($f) => $f['estado'] !== 'hecho' || $f[
   <?php if (!empty($cambio)): ?><p class="small" style="line-height:1.6;margin-bottom:8px;background:#EAF7EF;color:#1D6B3C;border-radius:10px;padding:8px 11px">✅ <?= e($cambio) ?></p><?php endif; ?>
   <div class="tbl-wrap">
   <table class="cola">
-    <tr><th>Antes</th><th>Ahora</th><th>En qué va</th><?php if ($esDireccion && $puedeCrear): ?><th></th><?php endif; ?></tr>
+    <tr><th>Antes</th><th>Ahora</th><th>En qué va</th><?php if ($edita && $puedeCrear): ?><th></th><?php endif; ?></tr>
     <?php foreach ($reemplazos as $f):
       $nueva = $f['nueva'];
       $estado = match ($f['estado']) {
           'hecho'        => $nueva ? '<span class="tag tag-green small">Ya se usa la nueva</span>' : '<span class="tag tag-grey small">Ya no se usa</span>',
           'quitar'       => '<span class="tag tag-gold small">Se quita en el próximo minuto</span>',
-          'sin_crear'    => '<span class="tag tag-gold small">Falta crearla</span><br><span class="small muted">Créala con «Crear en Meta las plantillas que faltan» (aquí abajo) o en WhatsApp Manager con ese nombre y pulsa «Traer plantillas de Meta».</span>',
-          'en_revision'  => '<span class="tag tag-grey small">Meta la está revisando</span><br><span class="small muted">Cuando la apruebe, pulsa «Traer plantillas de Meta»: el cambio se hace solo.</span>',
+          'sin_crear'    => '<span class="tag tag-gold small">Falta crearla</span>' . $consejo('Créala con «Crear en Meta las plantillas que faltan» (aquí abajo) o en WhatsApp Manager con ese nombre y pulsa «Traer plantillas de Meta».'),
+          'en_revision'  => '<span class="tag tag-grey small">Meta la está revisando</span>' . $consejo('Cuando la apruebe, pulsa «Traer plantillas de Meta»: el cambio se hace solo.'),
           'incompatible' => '<span class="tag tag-red small">No se puede enviar</span><br><span class="small muted">Tiene algo que la plataforma no envía (documento, ubicación, botones con datos o variables con nombre).</span>',
-          'variables'    => '<span class="tag tag-gold small">Falta asignar sus variables</span><br><span class="small muted">En la tabla de abajo, elige qué dato va en cada {{número}} y guarda: ahí se hace el cambio.</span>',
+          'variables'    => '<span class="tag tag-gold small">Falta asignar sus variables</span>' . $consejo('En la tabla de abajo, elige qué dato va en cada {{número}} y guarda: ahí se hace el cambio.'),
           'listo'        => '<span class="tag tag-blue small">Lista: se cambia en el próximo minuto</span>',
           default        => e($f['estado']),
       };
@@ -91,7 +90,7 @@ $verCambio = array_filter($reemplazos, fn($f) => $f['estado'] !== 'hecho' || $f[
       <td><b><?= e($f['vieja']) ?></b><?= $f['vieja_existe'] ? '' : '<br><span class="muted small">(ya no está en la plataforma)</span>' ?></td>
       <td><?= $nueva ? '<b>' . e($nueva) . '</b>' : '<span class="muted">— se elimina</span>' ?></td>
       <td><?= $estado ?></td>
-      <?php if ($esDireccion && $puedeCrear): ?>
+      <?php if ($edita && $puedeCrear): ?>
       <td style="white-space:nowrap">
         <?php // La vieja se puede borrar de Meta cuando ya no hace falta (reemplazada o dejada de usar)
         if ($f['vieja_existe'] && ($f['estado'] === 'hecho' || !$nueva)): ?>
@@ -112,8 +111,8 @@ $verCambio = array_filter($reemplazos, fn($f) => $f['estado'] !== 'hecho' || $f[
     <span class="tag tag-green small"><?= count($aprobadas) ?> de <?= count($necesarias) ?> aprobadas</span>
     <?php if ($faltan): ?><span class="tag tag-gold small"><?= count($faltan) ?> sin crear</span><?php endif; ?></h3>
   <p class="muted small" style="line-height:1.6;margin-bottom:10px">Cada aviso y saludo automático necesita su plantilla aprobada por Meta.
-    <?php if ($esDireccion && $faltan): ?>Con el botón se envían a Meta todas las que faltan, con su texto, categoría y variables, y quedan asignadas a su ocasión. Puedes revisar o ajustar cada texto más abajo antes de enviarla.<?php endif; ?></p>
-  <?php if ($esDireccion && $faltan): ?>
+    <?php if ($edita && $faltan): ?>Con el botón se envían a Meta todas las que faltan, con su texto, categoría y variables, y quedan asignadas a su ocasión. Puedes revisar o ajustar cada texto más abajo antes de enviarla.<?php endif; ?></p>
+  <?php if ($edita && $faltan): ?>
   <form method="post" action="<?= url('whatsapp/creartodas') ?>" style="margin-bottom:12px"
         onsubmit="return confirm('Se enviarán a Meta <?= count($faltan) ?> plantillas para revisión. ¿Continuar?')">
     <?= \Core\Csrf::campo() ?>
@@ -136,9 +135,10 @@ $verCambio = array_filter($reemplazos, fn($f) => $f['estado'] !== 'hecho' || $f[
   </div>
 </section>
 
-<?php if ($esDireccion): ?>
+<?php if ($edita || ($esDireccion && $pruebas)): ?>
 <section class="card" id="prueba">
-  <h3>Enviar una prueba</h3>
+  <h3><?= $edita ? 'Enviar una prueba' : 'Últimas pruebas' ?></h3>
+  <?php if ($edita): ?>
   <form method="post" action="<?= url('whatsapp/prueba') ?>" class="editar-meta" id="fPrueba" style="margin-top:0;flex-wrap:wrap">
     <?= \Core\Csrf::campo() ?>
     <select name="plantilla_id" style="flex:1;min-width:160px;border:1.5px solid var(--line);border-radius:9px;padding:8px" aria-label="Plantilla">
@@ -148,16 +148,22 @@ $verCambio = array_filter($reemplazos, fn($f) => $f['estado'] !== 'hecho' || $f[
     <input type="text" name="nombre_prueba" value="<?= e($ultima['nombre'] ?? '') ?>" maxlength="80" placeholder="Nombre para la prueba (opcional)" aria-label="Nombre para la prueba" style="min-width:180px">
     <button class="btn btn-gold btn-mini" type="submit" <?= $configurado ? '' : 'disabled' ?>>Enviar prueba</button>
   </form>
+  <?php endif; ?>
   <div id="pruebas" aria-live="polite"><?php require __DIR__ . '/_pruebas.php'; ?></div>
+  <?php if ($edita): ?>
   <?php if (!$pruebasListo): ?><p class="small nota-base">Para ver aquí si cada prueba llegó al celular o por qué no, pulsa <b>Actualizar plataforma</b> en la Vista rápida.</p><?php endif; ?>
   <p class="muted small nota">Solo plantillas aprobadas. Se usan los datos reales de ese celular (si está en la red o en los contactos) y el nombre que escribas manda.
     Si no hay nombre, esa parte llega en blanco: nunca se inventa uno. Solo el texto de un envío masivo, la tarea y el nivel van de ejemplo.</p>
+  <?php endif; ?>
   <script>
   (function () {
-    const form = document.getElementById('fPrueba'), caja = document.getElementById('pruebas'), boton = form.querySelector('button');
+    const caja = document.getElementById('pruebas');
+    <?php if ($edita): ?>
+    const form = document.getElementById('fPrueba'), boton = form.querySelector('button');
     // Un solo envío por clic: cada prueba cuenta para el límite de marketing de Meta
     form.addEventListener('submit', () => { boton.textContent = 'Enviando…'; setTimeout(() => { boton.disabled = true; }, 0); });
     window.addEventListener('pageshow', e => { if (e.persisted) location.reload(); });   // al volver con «atrás»
+    <?php endif; ?>
 
     // Meta avisa si llegó unos segundos después: se mira cada 3 segundos el primer minuto y luego cada 10
     const URL_P = <?= json_encode(url('whatsapp/pruebas')) ?>;
@@ -182,18 +188,18 @@ $verCambio = array_filter($reemplazos, fn($f) => $f['estado'] !== 'hecho' || $f[
 <section class="card" style="margin-top:16px">
   <h3>Plantillas en la plataforma</h3>
   <?php if (!$plantillas): ?>
-    <p class="muted vacio">Aún no hay plantillas. <?= $esDireccion ? 'Créalas abajo con un clic.' : '' ?></p>
+    <p class="muted vacio">Aún no hay plantillas. <?= $edita ? 'Créalas abajo con un clic.' : '' ?></p>
   <?php else: ?>
   <div class="tbl-wrap">
   <table class="cola">
-    <tr><th>Plantilla</th><th>Categoría</th><th>Texto</th><th>Variables</th><?php if ($esDireccion): ?><th></th><?php endif; ?></tr>
+    <tr><th>Plantilla</th><th>Categoría</th><th>Texto</th><th>Variables</th><?php if ($edita): ?><th></th><?php endif; ?></tr>
     <?php foreach ($plantillas as $p): $fid = 'fpl' . (int)$p['id']; $asignadas = array_filter(explode(',', (string)$p['variables'])); $est = $estados[$p['estado_meta'] ?? ''] ?? null; ?>
     <tr>
       <td><b><?= e($p['nombre']) ?></b> <span class="muted small"><?= e($p['idioma']) ?></span><br>
         <?php if ($est): ?><span class="tag <?= $est[1] ?> small"><?= e($est[0]) ?></span><?php elseif ($p['estado_meta']): ?><span class="tag tag-grey small"><?= e($p['estado_meta']) ?></span><?php endif; ?>
         <?php if (!$p['compatible']): ?><br><span class="small" style="color:var(--bad)">No se puede enviar automáticamente (documento o ubicación en el encabezado, botones dinámicos o variables con nombre).</span><?php endif; ?>
         <?php if ($p['estado_meta'] === 'REJECTED' && !empty($p['motivo_rechazo'])): ?><br><span class="small" style="color:var(--bad)"><b>Motivo:</b> <?= e(WA_MOTIVOS_RECHAZO[$p['motivo_rechazo']] ?? $p['motivo_rechazo']) ?></span><?php endif; ?>
-        <?php if ($esDireccion): ?><form id="<?= $fid ?>" method="post" action="<?= url('whatsapp/guardarplantilla/' . (int)$p['id']) ?>"><?= \Core\Csrf::campo() ?></form><?php endif; ?></td>
+        <?php if ($edita): ?><form id="<?= $fid ?>" method="post" action="<?= url('whatsapp/guardarplantilla/' . (int)$p['id']) ?>"><?= \Core\Csrf::campo() ?></form><?php endif; ?></td>
       <td><?= $catTag($p['categoria'], $p['categoria_solicitada'] ?? null) ?: '<span class="muted">—</span>' ?></td>
       <?php $x = json_decode((string)($p['extras'] ?? ''), true) ?: []; ?>
       <td class="small" style="max-width:340px">
@@ -201,8 +207,8 @@ $verCambio = array_filter($reemplazos, fn($f) => $f['estado'] !== 'hecho' || $f[
         <div class="pl-media">
           <?php if ($md['link'] && $md['formato'] === 'IMAGE'): ?><a href="<?= e($md['link']) ?>" target="_blank" rel="noopener"><img src="<?= e($md['link']) ?>" alt="Imagen de la plantilla" loading="lazy"></a>
           <?php elseif ($md['link']): ?><video src="<?= e($md['link']) ?>" controls preload="metadata" playsinline></video>
-          <?php else: ?><span style="color:var(--bad)">⚠ Falta <?= e(WA_MEDIA[$md['formato']][3]) ?> que se envía: <?= $md['formato'] === 'VIDEO' ? 'súbelo' : 'súbela' ?> para poder usarla.</span><?php endif; ?>
-          <?php if ($esDireccion): ?>
+          <?php else: ?><span style="color:var(--bad)">⚠ Falta <?= e(WA_MEDIA[$md['formato']][3]) ?> que se envía<?= $edita ? ': ' . ($md['formato'] === 'VIDEO' ? 'súbelo' : 'súbela') . ' para poder usarla' : ' y así no se puede usar' ?>.</span><?php endif; ?>
+          <?php if ($edita): ?>
           <form method="post" action="<?= url('whatsapp/mediaplantilla/' . (int)$p['id']) ?>" enctype="multipart/form-data">
             <?= \Core\Csrf::campo() ?>
             <label class="btn btn-ghost btn-mini" style="margin-top:4px;cursor:pointer">📎 <?= $md['link'] ? 'Cambiar' : 'Subir' ?> <?= $md['formato'] === 'IMAGE' ? 'imagen' : 'video' ?>
@@ -219,7 +225,7 @@ $verCambio = array_filter($reemplazos, fn($f) => $f['estado'] !== 'hecho' || $f[
         <?php if (!(int)$p['num_variables']): ?><span class="muted small">Sin variables</span><?php endif; ?>
         <?php for ($i = 1; $i <= (int)$p['num_variables']; $i++): ?>
           <div class="var-fila"><b>{{<?= $i ?>}}</b>
-            <?php if ($esDireccion && $p['compatible']): ?>
+            <?php if ($edita && $p['compatible']): ?>
             <select name="var<?= $i ?>" form="<?= $fid ?>" aria-label="Dato para la variable <?= $i ?>">
               <option value="">Elige el dato…</option>
               <?php foreach (WA_VARIABLES as $campo => $etiqueta): ?>
@@ -230,7 +236,7 @@ $verCambio = array_filter($reemplazos, fn($f) => $f['estado'] !== 'hecho' || $f[
           </div>
         <?php endfor; ?>
       </td>
-      <?php if ($esDireccion): ?><td style="white-space:nowrap"><?php if ((int)$p['num_variables'] && $p['compatible']): ?><button class="btn btn-primary btn-mini" type="submit" form="<?= $fid ?>">Guardar</button><?php endif; ?>
+      <?php if ($edita): ?><td style="white-space:nowrap"><?php if ((int)$p['num_variables'] && $p['compatible']): ?><button class="btn btn-primary btn-mini" type="submit" form="<?= $fid ?>">Guardar</button><?php endif; ?>
         <?php if ($puedeCrear && $p['categoria'] !== 'AUTHENTICATION'): ?>
         <form method="post" action="<?= url('whatsapp/eliminarplantilla') ?>" style="display:inline" onsubmit="return confirm('¿Eliminar la plantilla «<?= e($p['nombre']) ?>» en Meta y aquí? Las ocasiones que la usan quedan pausadas.')">
           <?= \Core\Csrf::campo() ?><input type="hidden" name="nombre" value="<?= e($p['nombre']) ?>"><button class="btn btn-ghost btn-mini txt-peligro" type="submit" aria-label="Eliminar plantilla">Eliminar</button></form>
@@ -242,7 +248,7 @@ $verCambio = array_filter($reemplazos, fn($f) => $f['estado'] !== 'hecho' || $f[
   <?php endif; ?>
 </section>
 
-<?php if ($esDireccion): ?>
+<?php if ($edita): ?>
 <section class="card" style="margin-top:16px">
   <h3>Crear las plantillas de la campaña en Meta</h3>
   <p class="muted small" style="margin-bottom:10px;line-height:1.6">Ya traen el texto, la categoría y qué dato va en cada variable, y quedan asignadas a su ocasión.

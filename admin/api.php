@@ -81,4 +81,8 @@ if ($acceso === null) {
 $sesion = Nucleo::sesion($db);
 if (!$sesion) Nucleo::error('Tu sesión venció. Vuelve a ingresar.', 401);
 if ($acceso !== 'sesion' && $sesion['tipo'] !== $acceso) Nucleo::error('Esta sección no está disponible para tu tipo de cuenta.', 403);
+// Cuenta de «solo ver»: consulta todo, no guarda nada
+if (!empty($sesion['sujeto']['solo_ver']) && $metodo !== 'GET' && $ruta !== 'auth/salir') {
+    Nucleo::error('Tu cuenta es de solo ver: puedes mirar todo, pero no cambiar nada.', 403);
+}
 $manejador($db, $entrada, $sesion);
