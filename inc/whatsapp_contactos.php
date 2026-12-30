@@ -143,11 +143,18 @@ function wa_contactos_mapa_columnas(array $encabezado): array
         'zona_tipo' => ['ZONA DE ORIGEN', 'ZONA', 'TIPO DE ZONA', 'AREA'],
         'ref'       => ['ID', 'CODIGO', 'CONSECUTIVO'],
     ];
+    // Títulos en inglés: solo cuentan si el archivo no trae ese dato con su título en español
+    $ingles = [
+        'nombre'    => ['NAME', 'FULL NAME'],
+        'telefono'  => ['PHONE', 'PHONE NUMBER', 'MOBILE', 'CELL PHONE'],
+    ];
+    $titulos = array_map(fn($h) => wa_contactos_normal((string)$h), $encabezado);
     $mapa = [];
-    foreach ($encabezado as $i => $h) {
-        $h = wa_contactos_normal((string)$h);
-        foreach ($alias as $campo => $nombres) {
-            if (!isset($mapa[$campo]) && in_array($h, $nombres, true)) { $mapa[$campo] = $i; break; }
+    foreach ([$alias, $ingles] as $grupo) {
+        foreach ($titulos as $i => $h) {
+            foreach ($grupo as $campo => $nombres) {
+                if (!isset($mapa[$campo]) && in_array($h, $nombres, true)) { $mapa[$campo] = $i; break; }
+            }
         }
     }
     return $mapa;
@@ -177,7 +184,7 @@ function wa_contactos_importar(PDO $db, array $filas, string $lista): array
     if (!$filas) { $r['error'] = 'El archivo está vacío.'; return $r; }
     $col = wa_contactos_mapa_columnas(array_shift($filas));
     if (!isset($col['nombre'], $col['telefono'])) {
-        $r['error'] = 'No encontré las columnas "Nombre" y "Celular" en la primera fila del archivo.';
+        $r['error'] = 'No encontré las columnas "Nombre" y "Celular" (también sirven "Name" y "Phone") en la primera fila del archivo.';
         return $r;
     }
     $zonas = wa_contactos_zonas($db);
